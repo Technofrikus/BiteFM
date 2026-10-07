@@ -115,6 +115,12 @@ struct DownloadsView: View {
                                         .monospacedDigit()
                                 }
                             }
+                            if let hint = downloadManager.networkWaitHint {
+                                HStack {
+                                    Text(hint)
+                                    Spacer(minLength: 8)
+                                }
+                            }
                             if let free = deviceFreeBytesCache {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text("Freier Speicher   ")
@@ -268,10 +274,12 @@ struct DownloadsView: View {
     }
 }
 
-private struct DownloadsSettingsView: View {
+/// Auch direkt aus der „Mobile Daten?“-Rückfrage des `IOSDownloadManager` präsentiert.
+struct DownloadsSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var downloadManager: IOSDownloadManager
+    @ObservedObject private var preferences = DownloadPreferences.shared
 
     @State private var maxPickIndex: Int = 2
     @State private var retentionWeeks: Int = 0
@@ -303,6 +311,22 @@ private struct DownloadsSettingsView: View {
                     .onChange(of: retentionWeeks) { _, _ in saveSettings() }
                 } footer: {
                     Text("Nur abgeschlossene Downloads; die aktuell laufende Wiedergabe wird nicht gelöscht.")
+                }
+
+                Section {
+                    Picker("Mobile Daten", selection: $preferences.cellularPolicy) {
+                        ForEach(CellularDownloadPolicy.allCases, id: \.self) { policy in
+                            Text(policy.label).tag(policy)
+                        }
+                    }
+                } footer: {
+                    Text("Ob Downloads mobile Daten nutzen dürfen – gilt auch für einen persönlichen Hotspot. „Nachfragen“ fragt, sobald ein Download außerhalb des WLANs ansteht – höchstens einmal pro App-Start; bis dahin wartet er auf WLAN.")
+                }
+
+                Section {
+                    Toggle("Warteschlange automatisch laden", isOn: $preferences.autoDownloadQueue)
+                } footer: {
+                    Text("Sendungen in der Warteschlange werden heruntergeladen und nach dem Hören wieder gelöscht. Selbst gestartete Downloads bleiben erhalten. Im Datensparmodus und bei vollem Speicherlimit wird nicht automatisch geladen.")
                 }
 
                 Section {

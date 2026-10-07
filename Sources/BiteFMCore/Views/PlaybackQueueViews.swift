@@ -78,6 +78,9 @@ struct PlaybackQueueList: View {
 
     var body: some View {
         List {
+            #if os(iOS)
+            PlaybackQueueAutoDownloadSection()
+            #endif
             ForEach(queue.items) { item in
                 row(item)
             }
@@ -116,6 +119,10 @@ struct PlaybackQueueList: View {
             .buttonStyle(.plain)
             .accessibilityHint("Spielt diese Ausgabe sofort ab.")
 
+            #if os(iOS)
+            PlaybackQueueDownloadBadge(terminID: item.terminID)
+            #endif
+
             #if os(macOS)
             // Auf dem Mac gibt es kein Wischen zum Löschen.
             Button {
@@ -131,6 +138,60 @@ struct PlaybackQueueList: View {
         }
     }
 }
+
+#if os(iOS)
+/// Schalter oben in der Liste: eingereihte Ausgaben automatisch herunterladen.
+private struct PlaybackQueueAutoDownloadSection: View {
+    @ObservedObject private var preferences = DownloadPreferences.shared
+    @ObservedObject private var downloadManager = IOSDownloadManager.shared
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $preferences.autoDownloadQueue) {
+                Label("Automatisch herunterladen", systemImage: "arrow.down.circle")
+            }
+        } footer: {
+            if preferences.autoDownloadQueue, let hint = downloadManager.networkWaitHint {
+                Text(hint)
+            }
+        }
+    }
+}
+
+/// Dezenter Download-Status rechts in der Zeile; ohne Download bleibt die Stelle leer.
+private struct PlaybackQueueDownloadBadge: View {
+    let terminID: Int
+    @State private var snap = EpisodeDownloadUISnapshot(status: .queued, progress: 0, exists: false)
+
+    var body: some View {
+        Group {
+            if snap.exists {
+                switch snap.status {
+                case .downloaded:
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Heruntergeladen")
+                case .downloading:
+                    Text("\(Int(snap.progress * 100)) %")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Wird geladen, \(Int(snap.progress * 100)) Prozent")
+                case .queued, .preparing, .awaitingBudgetDecision:
+                    Image(systemName: "arrow.down.circle")
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel("Download wartet")
+                case .failed:
+                    Image(systemName: "exclamationmark.circle")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Download fehlgeschlagen")
+                }
+            }
+        }
+        .onReceive(IOSDownloadManager.shared.publisher(for: terminID)) { snap = $0 }
+    }
+}
+#endif
 
 /// Kopfzeile mit Titel und „Leeren“ — im Mac/iPad-Popover.
 private struct PlaybackQueuePopoverContent: View {
