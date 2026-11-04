@@ -59,6 +59,17 @@ struct DownloadNetworkAccess: Equatable {
         policy == .ask && sessionAllowsCellular == nil && pathIsExpensive
     }
 
+    /// Ob ein laufender Task für eine geänderte Freigabe neu gestartet werden muss. Die Freigabe ist
+    /// in den Task eingebrannt (auch in Resume-Daten), ändern geht nur per Neustart von vorn — darum
+    /// nur dann, wenn sie auf dem aktuellen Netz tatsächlich etwas bewirkt.
+    static func needsRestart(
+        current: DownloadNetworkAccess,
+        desired: DownloadNetworkAccess,
+        pathIsExpensive: Bool
+    ) -> Bool {
+        pathIsExpensive && current.allowsExpensive != desired.allowsExpensive
+    }
+
     func waitReason(pathIsExpensive: Bool, pathIsConstrained: Bool) -> DownloadNetworkWaitReason? {
         if pathIsExpensive && !allowsExpensive { return .wifi }
         if pathIsConstrained && !allowsConstrained { return .lowDataMode }
@@ -107,6 +118,14 @@ public final class DownloadPreferences: ObservableObject {
     @Published public var cellularPolicy: CellularDownloadPolicy {
         didSet { defaults.set(cellularPolicy.rawValue, forKey: Keys.cellularPolicy) }
     }
+    /// Vom Nutzer gelöschte Downloads eingereihter Ausgaben: nicht erneut automatisch laden, auch
+    /// nicht nach einem App-Neustart. Gilt, solange die Ausgabe in der Warteschlange steht.
+    public private(set) var queueAutoDownloadSuppressedTerminIDs: Set<Int> {
+        didSet {
+            guard queueAutoDownloadSuppressedTerminIDs != oldValue else { return }
+            defaults.set(queueAutoDownloadSuppressedTerminIDs.sorted(), forKey: Keys.queueAutoDownloadSuppressed)
+        }
+    }
     /// Nur diese Downloads dürfen nach dem Hören automatisch gelöscht werden.
     public private(set) var queueAutoDownloadedTerminIDs: Set<Int> {
         didSet {
@@ -121,6 +140,7 @@ public final class DownloadPreferences: ObservableObject {
         static let autoDownloadQueue = "BiteFM.downloads.autoDownloadQueue"
         static let cellularPolicy = "BiteFM.downloads.cellularPolicy"
         static let queueAutoDownloaded = "BiteFM.downloads.queueAutoDownloadedTerminIDs"
+        static let queueAutoDownloadSuppressed = "BiteFM.downloads.queueAutoDownloadSuppressedTerminIDs"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -129,6 +149,26 @@ public final class DownloadPreferences: ObservableObject {
         self.cellularPolicy = defaults.string(forKey: Keys.cellularPolicy)
             .flatMap(CellularDownloadPolicy.init(rawValue:)) ?? .ask
         self.queueAutoDownloadedTerminIDs = Set((defaults.array(forKey: Keys.queueAutoDownloaded) as? [Int]) ?? [])
+        self.queueAutoDownloadSuppressedTerminIDs = Set(
+            (defaults.array(forKey: Keys.queueAutoDownloadSuppressed) as? [Int]) ?? []
+        )
+    }
+
+    public func isQueueAutoDownloadSuppressed(_ terminID: Int) -> Bool {
+        queueAutoDownloadSuppressedTerminIDs.contains(terminID)
+    }
+
+    func suppressQueueAutoDownload(_ terminID: Int) {
+        queueAutoDownloadSuppressedTerminIDs.insert(terminID)
+    }
+
+    func unsuppressQueueAutoDownload(_ terminID: Int) {
+        queueAutoDownloadSuppressedTerminIDs.remove(terminID)
+    }
+
+    /// Sperren gelten nur, solange die Ausgabe eingereiht ist.
+    func pruneQueueAutoDownloadSuppressions(keepingQueued queued: Set<Int>) {
+        queueAutoDownloadSuppressedTerminIDs.formIntersection(queued)
     }
 
     public func isQueueAutoDownload(_ terminID: Int) -> Bool {
@@ -152,5 +192,6 @@ public final class DownloadPreferences: ObservableObject {
         autoDownloadQueue = false
         cellularPolicy = .ask
         queueAutoDownloadedTerminIDs = []
+        queueAutoDownloadSuppressedTerminIDs = []
     }
 }

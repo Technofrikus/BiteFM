@@ -59,7 +59,37 @@ final class DownloadPreferencesTests: XCTestCase {
         XCTAssertTrue(reloaded.queueAutoDownloadedTerminIDs.isEmpty)
     }
 
+    func testSuppressionsSurviveReloadAndPruneToQueue() {
+        let prefs = DownloadPreferences(defaults: defaults)
+        prefs.suppressQueueAutoDownload(4)
+        prefs.suppressQueueAutoDownload(6)
+        prefs.unsuppressQueueAutoDownload(6)
+        prefs.suppressQueueAutoDownload(8)
+
+        let reloaded = DownloadPreferences(defaults: defaults)
+        XCTAssertTrue(reloaded.isQueueAutoDownloadSuppressed(4))
+        XCTAssertFalse(reloaded.isQueueAutoDownloadSuppressed(6))
+
+        reloaded.pruneQueueAutoDownloadSuppressions(keepingQueued: [4, 99])
+        XCTAssertEqual(reloaded.queueAutoDownloadSuppressedTerminIDs, [4])
+
+        reloaded.resetAll()
+        XCTAssertTrue(DownloadPreferences(defaults: defaults).queueAutoDownloadSuppressedTerminIDs.isEmpty)
+    }
+
     // MARK: - Netzfreigabe
+
+    func testRestartOnlyWhenAccessMattersOnCurrentPath() {
+        let blocked = DownloadNetworkAccess(allowsExpensive: false, allowsConstrained: true)
+        let allowed = DownloadNetworkAccess(allowsExpensive: true, allowsConstrained: true)
+        // Im WLAN laufen Tasks mit ihrem Zwischenstand weiter.
+        XCTAssertFalse(DownloadNetworkAccess.needsRestart(current: blocked, desired: allowed, pathIsExpensive: false))
+        XCTAssertFalse(DownloadNetworkAccess.needsRestart(current: allowed, desired: blocked, pathIsExpensive: false))
+        // Auf Mobilfunk greift die neue Regel.
+        XCTAssertTrue(DownloadNetworkAccess.needsRestart(current: blocked, desired: allowed, pathIsExpensive: true))
+        XCTAssertTrue(DownloadNetworkAccess.needsRestart(current: allowed, desired: blocked, pathIsExpensive: true))
+        XCTAssertFalse(DownloadNetworkAccess.needsRestart(current: allowed, desired: allowed, pathIsExpensive: true))
+    }
 
     func testExpensiveAccessFollowsPolicyAndSessionAnswer() {
         func expensive(_ policy: CellularDownloadPolicy, _ answer: Bool?) -> Bool {

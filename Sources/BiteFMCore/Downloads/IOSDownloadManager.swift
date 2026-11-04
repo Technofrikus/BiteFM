@@ -168,8 +168,6 @@ public final class IOSDownloadManager: ObservableObject {
     private static let stallInterval: TimeInterval = 4
     /// Netzfreigabe, mit der der laufende Task einer Ausgabe erzeugt wurde (terminID → Freigabe).
     private var taskNetworkAccess: [Int: DownloadNetworkAccess] = [:]
-    /// Vom Nutzer abgebrochene/gelöschte Downloads eingereihter Ausgaben: nicht gleich wieder automatisch laden.
-    private var autoDownloadSuppressedTerminIDs: Set<Int> = []
     private var isQueueSyncScheduled = false
     private var queueSyncShouldRetryFailed = false
 
@@ -299,7 +297,7 @@ public final class IOSDownloadManager: ObservableObject {
     public func startDownload(for item: ArchiveItem, preloadedDetail: BroadcastDetail? = nil) async {
         // Ausdrücklich angefordert: gilt ab jetzt als manueller Download und wird nicht mehr automatisch aufgeräumt.
         preferences.unmarkQueueAutoDownload(item.terminID)
-        autoDownloadSuppressedTerminIDs.remove(item.terminID)
+        preferences.unsuppressQueueAutoDownload(item.terminID)
         await performDownload(for: item, preloadedDetail: preloadedDetail)
     }
 
@@ -532,7 +530,7 @@ public final class IOSDownloadManager: ObservableObject {
     /// Für `.downloaded`-Zeilen wirkt sie wie ein normales Löschen — gleiche Semantik wie `deleteDownloadedEpisode`.
     public func removeDownload(for terminID: Int) {
         if PlaybackQueueStore.shared.queuedTerminIDs.contains(terminID) {
-            autoDownloadSuppressedTerminIDs.insert(terminID)
+            preferences.suppressQueueAutoDownload(terminID)
         }
         removeDownloadRow(for: terminID)
     }
@@ -1081,6 +1079,8 @@ public final class IOSDownloadManager: ObservableObject {
         if satisfied {
             if lastPathWasExpensive, !path.isExpensive { moveActiveDownloadsToWifi() }
             lastPathWasExpensive = path.isExpensive
+            // Im WLAN zurückgestellte Regeländerungen greifen, sobald Mobilfunk ins Spiel kommt.
+            if path.isExpensive { applyNetworkPolicyToActiveTasks() }
         }
         refreshNetworkWaitHint()
         // Rückfrage erst, wenn laufende Downloads nach dem Netzwechsel wirklich stehen bleiben.
@@ -1122,7 +1122,7 @@ public final class IOSDownloadManager: ObservableObject {
         }
 
         preferences.pruneQueueAutoDownloads(keeping: Set(rowsByID.keys))
-        autoDownloadSuppressedTerminIDs.formIntersection(queuedIDs)
+        preferences.pruneQueueAutoDownloadSuppressions(keepingQueued: queuedIDs)
         let autoIDs = preferences.queueAutoDownloadedTerminIDs
 
         var toRemove = QueueAutoDownloadPolicy.terminIDsToCleanUp(
@@ -1134,7 +1134,7 @@ public final class IOSDownloadManager: ObservableObject {
         )
 
         if preferences.autoDownloadQueue {
-            for item in queueItems where !autoDownloadSuppressedTerminIDs.contains(item.terminID) {
+            for item in queueItems where !preferences.isQueueAutoDownloadSuppressed(item.terminID) {
                 if let row = rowsByID[item.terminID] {
                     if retryFailed, row.status == .failed, autoIDs.contains(item.terminID) {
                         row.status = .queued
@@ -1208,16 +1208,22 @@ public final class IOSDownloadManager: ObservableObject {
     }
 
     /// Startet laufende Tasks neu, deren Netzfreigabe nicht mehr zur Einstellung passt (z. B. nach
-    /// „Mobile Daten verwenden“). Ein bisher gesperrter Task hat noch nichts geladen; im umgekehrten
-    /// Fall beginnt der Download später im WLAN von vorn.
+    /// „Mobile Daten verwenden“). Nur auf einem teuren Netz: Im WLAN spielt die Freigabe keine Rolle,
+    /// dort laufen Tasks mit ihrem Zwischenstand einfach weiter. Wechselt das Netz später auf
+    /// Mobilfunk, prüft `pathDidChange` erneut.
     private func applyNetworkPolicyToActiveTasks() {
         defer {
             refreshNetworkWaitHint()
             presentCellularPromptIfNeeded()
         }
+        let expensive = pathIsExpensive
         let stale = terminIDToTask.keys.filter { terminID in
             guard let current = taskNetworkAccess[terminID] else { return false }
-            return current.allowsExpensive != networkAccess(for: terminID).allowsExpensive
+            return DownloadNetworkAccess.needsRestart(
+                current: current,
+                desired: networkAccess(for: terminID),
+                pathIsExpensive: expensive
+            )
         }
         guard !stale.isEmpty, let container = modelContainer else { return }
         let ctx = ModelContext(container)
@@ -1344,6 +1350,9 @@ public final class IOSDownloadManager: ObservableObject {
             message: "Du bist gerade nicht im WLAN. Wie sollen Downloads damit umgehen?",
             preferredStyle: .alert
         )
+        alert.addAction(UIAlertAction(title: "Diesmal mobile Daten verwenden", style: .default) { _ in
+            Task { @MainActor in self.answerCellularPrompt(policy: .ask, allowCellularThisSession: true) }
+        })
         alert.addAction(UIAlertAction(title: "Immer mobile Daten verwenden", style: .default) { _ in
             Task { @MainActor in self.answerCellularPrompt(policy: .always) }
         })
@@ -1362,10 +1371,10 @@ public final class IOSDownloadManager: ObservableObject {
         presenter.present(alert, animated: true)
     }
 
-    /// „Immer fragen“ lässt die Einstellung stehen: Für diese App-Sitzung wird auf WLAN gewartet,
-    /// nach dem nächsten App-Start wird wieder gefragt.
-    private func answerCellularPrompt(policy: CellularDownloadPolicy) {
-        sessionAllowsCellular = policy == .ask ? false : nil
+    /// `.ask` lässt die Einstellung stehen: Für diese App-Sitzung gilt die Antwort (mobile Daten
+    /// erlaubt oder auf WLAN warten), nach dem nächsten App-Start wird wieder gefragt.
+    private func answerCellularPrompt(policy: CellularDownloadPolicy, allowCellularThisSession: Bool = false) {
+        sessionAllowsCellular = policy == .ask ? allowCellularThisSession : nil
         if preferences.cellularPolicy != policy {
             // Der Beobachter von `cellularPolicy` wendet die neue Regel auf laufende Tasks an.
             preferences.cellularPolicy = policy
