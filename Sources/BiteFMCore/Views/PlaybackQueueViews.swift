@@ -101,7 +101,7 @@ struct PlaybackQueueList: View {
     private func row(_ item: ArchiveItem) -> some View {
         HStack(spacing: 8) {
             Button {
-                AudioPlayerManager.shared.play(item: item)
+                AudioPlayerManager.shared.playFromQueue(item)
                 onPlay?()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -117,7 +117,7 @@ struct PlaybackQueueList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Spielt diese Ausgabe sofort ab.")
+            .accessibilityHint("Spielt diese Ausgabe sofort ab. Die laufende Ausgabe kommt an den Anfang der Warteschlange.")
 
             #if os(iOS)
             PlaybackQueueDownloadBadge(terminID: item.terminID)

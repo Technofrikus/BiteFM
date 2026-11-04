@@ -40,6 +40,9 @@ for build/test commands and `docs/adr/` (none yet) for recorded decisions.
   broadcasts (never the current one), unique by `terminID`, persisted as JSON in
   `UserDefaults` (no expiry, unlike `AppRestorationStore`). `AudioPlayerManager`
   pops the next entry on natural end and when ⏭ runs past the last track; starting
-  a broadcast removes it from the queue. Local only, no sync.
+  a broadcast removes it from the queue. Tapping a queue entry (`playFromQueue`) puts
+  the interrupted archive broadcast back at the front unless it is nearly finished
+  (≥ 95 % or < 2 min left); "Nächste Ausgabe" drops the current one without marking
+  it played. Local only, no sync.
 - **`ArchiveSectioner`** (candidate) — grouping/sort logic for archive tabs is
   currently duplicated in `ArchiveView` / `ArchiveNew`; proposed to extract.

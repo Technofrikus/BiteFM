@@ -242,4 +242,55 @@ final class PlaybackQueueStoreTests: XCTestCase {
         store.enqueue(makeItem(1))
         XCTAssertEqual(ids(makeStore()), [1])
     }
+
+    // MARK: - Springen innerhalb der Warteschlange
+
+    func testJumpRequeuesInterruptedAtFront() {
+        let store = makeStore()
+        [2, 3, 4].forEach { store.enqueue(makeItem($0)) }
+        store.jump(to: makeItem(3), interrupting: makeItem(1))
+        XCTAssertEqual(ids(store), [1, 2, 4])
+    }
+
+    func testJumpWithoutInterruptedOnlyRemovesTarget() {
+        let store = makeStore()
+        [2, 3, 4].forEach { store.enqueue(makeItem($0)) }
+        store.jump(to: makeItem(4), interrupting: nil)
+        XCTAssertEqual(ids(store), [2, 3])
+    }
+
+    func testRepeatedJumpsBehaveLikeStack() {
+        let store = makeStore()
+        [2, 3, 4].forEach { store.enqueue(makeItem($0)) }
+        store.jump(to: makeItem(3), interrupting: makeItem(1)) // spielt 3
+        store.jump(to: makeItem(4), interrupting: makeItem(3)) // spielt 4
+        XCTAssertEqual(ids(store), [3, 1, 2])
+    }
+
+    func testJumpMovesAlreadyQueuedInterruptedToFront() {
+        let store = makeStore()
+        [2, 1, 3].forEach { store.enqueue(makeItem($0)) }
+        store.jump(to: makeItem(3), interrupting: makeItem(1))
+        XCTAssertEqual(ids(store), [1, 2])
+    }
+
+    func testJumpToSameItemDoesNotRequeueIt() {
+        let store = makeStore()
+        [1, 2].forEach { store.enqueue(makeItem($0)) }
+        store.jump(to: makeItem(1), interrupting: makeItem(1))
+        XCTAssertEqual(ids(store), [2])
+    }
+
+    func testShouldRequeueInterrupted() {
+        // Mitten drin → zurück.
+        XCTAssertTrue(PlaybackQueueStore.shouldRequeueInterrupted(currentTime: 600, duration: 3600))
+        // Unbekannte Dauer → sicherheitshalber zurück.
+        XCTAssertTrue(PlaybackQueueStore.shouldRequeueInterrupted(currentTime: 600, duration: 0))
+        // < 2 min Rest → gilt als gehört.
+        XCTAssertFalse(PlaybackQueueStore.shouldRequeueInterrupted(currentTime: 3500, duration: 3600))
+        // ≥ 95 % → gilt als gehört.
+        XCTAssertFalse(PlaybackQueueStore.shouldRequeueInterrupted(currentTime: 6900, duration: 7200))
+        // Am Ende → draußen.
+        XCTAssertFalse(PlaybackQueueStore.shouldRequeueInterrupted(currentTime: 3600, duration: 3600))
+    }
 }

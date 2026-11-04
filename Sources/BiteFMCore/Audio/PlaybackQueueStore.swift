@@ -88,6 +88,29 @@ public final class PlaybackQueueStore: ObservableObject {
         items = []
     }
 
+    /// Springt innerhalb der Warteschlange zu `target`: `target` verlässt die Warteschlange, die
+    /// unterbrochene Ausgabe (`interrupted`, falls angegeben) kommt an den Anfang zurück — so geht
+    /// sie nicht verloren und läuft als Nächstes weiter.
+    public func jump(to target: ArchiveItem, interrupting interrupted: ArchiveItem?) {
+        var next = items
+        next.removeAll { $0.terminID == target.terminID }
+        if let interrupted, interrupted.terminID != target.terminID {
+            next.removeAll { $0.terminID == interrupted.terminID }
+            next.insert(interrupted, at: 0)
+        }
+        guard next != items else { return }
+        items = next
+    }
+
+    /// Ob eine beim Springen unterbrochene Ausgabe zurück in die Warteschlange soll.
+    /// Fast zu Ende gehörte Ausgaben (≥ 95 % oder < 2 min Rest) gelten als gehört und bleiben draußen.
+    /// Bei unbekannter Dauer wird sicherheitshalber zurückgelegt.
+    public nonisolated static func shouldRequeueInterrupted(currentTime: Double, duration: Double) -> Bool {
+        guard duration > 0, currentTime.isFinite else { return true }
+        let remaining = duration - currentTime
+        return remaining >= 120 && currentTime / duration < 0.95
+    }
+
     /// Entnimmt den ersten Eintrag (für das automatische Weiterspielen).
     public func popNext() -> ArchiveItem? {
         guard !items.isEmpty else { return nil }

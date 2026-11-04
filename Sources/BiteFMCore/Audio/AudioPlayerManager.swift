@@ -852,6 +852,24 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         return currentPlaylist != nil || !PlaybackQueueStore.shared.isEmpty
     }
 
+    /// Startet eine Ausgabe direkt aus der Warteschlange (nicht unbedingt die erste). Die gerade laufende
+    /// Archiv-Ausgabe wird dabei nicht verworfen, sondern kommt an den Anfang der Warteschlange zurück
+    /// (Position bleibt gespeichert) — außer sie ist fast zu Ende gehört. Live wird nicht eingereiht.
+    public func playFromQueue(_ item: ArchiveItem) {
+        let interrupted: ArchiveItem? = {
+            guard !isLive, let current = currentItem, current.terminID != item.terminID else { return nil }
+            let dur: Double = {
+                if duration > 0 { return duration }
+                if let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 { return d }
+                return 0
+            }()
+            guard PlaybackQueueStore.shouldRequeueInterrupted(currentTime: currentTime, duration: dur) else { return nil }
+            return current
+        }()
+        PlaybackQueueStore.shared.jump(to: item, interrupting: interrupted)
+        play(item: item)
+    }
+
     /// Startet die nächste Ausgabe aus der Warteschlange. Gibt `false` zurück, wenn sie leer ist.
     @discardableResult
     public func playNextFromQueue() -> Bool {
