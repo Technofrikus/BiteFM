@@ -158,6 +158,15 @@ final class DownloadPreferencesTests: XCTestCase {
         XCTAssertTrue(result.isEmpty)
     }
 
+    func testRetryOnlyWhenItFits() {
+        let mb: Int64 = 1_000_000
+        // Größe unbekannt (z. B. offline gescheitert): immer erneut versuchen.
+        XCTAssertTrue(QueueAutoDownloadPolicy.retryWouldFit(expectedBytes: 0, reservedByOthers: 900 * mb, budgetLimit: 500 * mb, deviceHasRoom: false))
+        XCTAssertTrue(QueueAutoDownloadPolicy.retryWouldFit(expectedBytes: 100 * mb, reservedByOthers: 400 * mb, budgetLimit: 500 * mb, deviceHasRoom: true))
+        XCTAssertFalse(QueueAutoDownloadPolicy.retryWouldFit(expectedBytes: 100 * mb, reservedByOthers: 401 * mb, budgetLimit: 500 * mb, deviceHasRoom: true))
+        XCTAssertFalse(QueueAutoDownloadPolicy.retryWouldFit(expectedBytes: 100 * mb, reservedByOthers: 0, budgetLimit: 500 * mb, deviceHasRoom: false))
+    }
+
     func testStartOrderManualFirstThenQueueOrder() {
         let order = QueueAutoDownloadPolicy.startOrder(
             createdOrder: [10, 20, 30, 40, 50],

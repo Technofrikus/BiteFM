@@ -95,13 +95,27 @@ enum QueueAutoDownloadPolicy {
         }
     }
 
+    /// Ob ein gescheiterter automatischer Download erneut versucht werden soll. Ohne bekannte Größe
+    /// (Fehler vor der Größenabfrage, z. B. offline) immer; sonst nur, wenn er jetzt in Speicherlimit
+    /// und Gerätespeicher passt — sonst scheitert er bei jedem Anlass gleich wieder.
+    static func retryWouldFit(
+        expectedBytes: Int64,
+        reservedByOthers: Int64,
+        budgetLimit: Int64,
+        deviceHasRoom: Bool
+    ) -> Bool {
+        guard expectedBytes > 0 else { return true }
+        return reservedByOthers + expectedBytes <= budgetLimit && deviceHasRoom
+    }
+
     /// Startreihenfolge wartender Downloads: zuerst die manuell angeforderten (ältester zuerst),
     /// danach die automatischen in Warteschlangen-Reihenfolge.
     static func startOrder(createdOrder: [Int], autoDownloaded: Set<Int>, queueOrder: [Int]) -> [Int] {
         let manual = createdOrder.filter { !autoDownloaded.contains($0) }
         let waitingAuto = Set(createdOrder).intersection(autoDownloaded)
         let autoInQueueOrder = queueOrder.filter { waitingAuto.contains($0) }
-        let rest = createdOrder.filter { waitingAuto.contains($0) && !autoInQueueOrder.contains($0) }
+        let inQueue = Set(autoInQueueOrder)
+        let rest = createdOrder.filter { waitingAuto.contains($0) && !inQueue.contains($0) }
         return manual + autoInQueueOrder + rest
     }
 }

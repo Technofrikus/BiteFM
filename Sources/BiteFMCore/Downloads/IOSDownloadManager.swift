@@ -168,6 +168,8 @@ public final class IOSDownloadManager: ObservableObject {
     private static let stallInterval: TimeInterval = 4
     /// Netzfreigabe, mit der der laufende Task einer Ausgabe erzeugt wurde (terminID → Freigabe).
     private var taskNetworkAccess: [Int: DownloadNetworkAccess] = [:]
+    /// Tasks, die `moveActiveDownloadsToWifi` gerade abbricht, um sie im WLAN fortzusetzen.
+    private var movingTaskIDs: Set<Int> = []
     private var isQueueSyncScheduled = false
     private var queueSyncShouldRetryFailed = false
 
@@ -741,6 +743,9 @@ public final class IOSDownloadManager: ObservableObject {
         error: Error?
     ) {
         Task { @MainActor in
+            // Abbruchfehler eines Tasks, der gerade aufs WLAN umzieht: `continueDownloadOnCurrentPath` übernimmt.
+            if (error as? URLError)?.code == .cancelled, movingTaskIDs.contains(taskIdentifier) { return }
+            movingTaskIDs.remove(taskIdentifier)
             defer { Self.removeStagedDownloadTempFileIfNeeded(at: localURL) }
             defer { Task { @MainActor in await self.processDownloadQueue() } }
             let remoteSourceURL = taskToRemoteURL.removeValue(forKey: taskIdentifier)
@@ -1134,9 +1139,23 @@ public final class IOSDownloadManager: ObservableObject {
         )
 
         if preferences.autoDownloadQueue {
+            let settings = retryFailed ? try? StoredDownloadSettings.fetchOrCreate(context: ctx) : nil
+            /// Ein an Speicherlimit/Gerätespeicher gescheiterter Download würde sofort wieder scheitern.
+            func retryWouldFit(_ row: StoredDownloadedEpisode) -> Bool {
+                guard let settings, row.expectedSizeBytes > 0 else { return true }
+                let reservedByOthers = rows
+                    .filter { $0.terminID != row.terminID }
+                    .reduce(Int64(0)) { $0 + Self.budgetReservedBytes(for: $1) }
+                return QueueAutoDownloadPolicy.retryWouldFit(
+                    expectedBytes: row.expectedSizeBytes,
+                    reservedByOthers: reservedByOthers,
+                    budgetLimit: settings.maxDownloadStorageBytes,
+                    deviceHasRoom: Self.hasDeviceFreeSpace(atLeast: Self.deviceReserveBytes(for: row.expectedSizeBytes))
+                )
+            }
             for item in queueItems where !preferences.isQueueAutoDownloadSuppressed(item.terminID) {
                 if let row = rowsByID[item.terminID] {
-                    if retryFailed, row.status == .failed, autoIDs.contains(item.terminID) {
+                    if retryFailed, row.status == .failed, autoIDs.contains(item.terminID), retryWouldFit(row) {
                         row.status = .queued
                         row.progress = 0
                         row.errorMessage = nil
@@ -1161,6 +1180,24 @@ public final class IOSDownloadManager: ObservableObject {
         }
         if changed { await refreshSnapshotFromStore() }
         await processDownloadQueue()
+    }
+
+    /// Laufende Tasks abbrechen und den Laufzeitzustand dieser App-Sitzung verwerfen, damit das
+    /// nächste Konto nichts davon erbt (z. B. die Antwort auf die „Mobile Daten?“-Rückfrage).
+    private func resetSessionStateForLogout() {
+        urlSession?.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        taskToTerminID.removeAll()
+        terminIDToTask.removeAll()
+        taskToRemoteURL.removeAll()
+        taskNetworkAccess.removeAll()
+        lastProgressAt.removeAll()
+        movingTaskIDs.removeAll()
+        sessionAllowsCellular = nil
+        clearBudgetDecision()
+        lastErrorMessage = nil
+        deviceSpaceError = nil
+        replaceAllSnapshots([:])
+        refreshNetworkWaitHint()
     }
 
     // MARK: - Mobile Daten
@@ -1267,11 +1304,9 @@ public final class IOSDownloadManager: ObservableObject {
             moving[taskID] = terminID
         }
         guard !moving.isEmpty else { return }
-        // Zuordnung vorab lösen, damit der Abbruch nicht als Fehler in `downloadDidFinish` landet.
-        for (taskID, terminID) in moving {
-            terminIDToTask.removeValue(forKey: terminID)
-            taskToTerminID.removeValue(forKey: taskID)
-        }
+        // Zuordnung bleibt bestehen: Wird ein Task noch fertig, bevor der Abbruch greift, verarbeitet
+        // `downloadDidFinish` ihn ganz normal. Nur der Abbruchfehler selbst wird dort übergangen.
+        movingTaskIDs.formUnion(moving.keys)
         session.getAllTasks { tasks in
             var remaining = moving
             for case let task as URLSessionDownloadTask in tasks {
@@ -1283,19 +1318,20 @@ public final class IOSDownloadManager: ObservableObject {
                     }
                 })
             }
-            // Task schon weg (gerade fertig geworden): neu einreihen statt hängen zu lassen.
-            for (taskID, terminID) in remaining {
-                Task { @MainActor in
-                    self.continueDownloadOnCurrentPath(terminID: terminID, oldTaskID: taskID, resumeData: nil)
-                }
-            }
+            // Task schon weg (gerade fertig geworden): `downloadDidFinish` übernimmt.
+            let finished = Set(remaining.keys)
+            Task { @MainActor in self.movingTaskIDs.subtract(finished) }
         }
     }
 
     private func continueDownloadOnCurrentPath(terminID: Int, oldTaskID: Int, resumeData: Data?) {
+        // Schon fertig geworden (von `downloadDidFinish` verarbeitet) oder anderweitig erledigt.
+        guard movingTaskIDs.remove(oldTaskID) != nil else { return }
         let remoteURL = taskToRemoteURL.removeValue(forKey: oldTaskID)
+        taskToTerminID.removeValue(forKey: oldTaskID)
         // Inzwischen vom Nutzer entfernt oder anderweitig neu gestartet.
-        guard taskNetworkAccess[terminID] != nil, terminIDToTask[terminID] == nil else { return }
+        guard terminIDToTask[terminID] == oldTaskID else { return }
+        terminIDToTask.removeValue(forKey: terminID)
         if let resumeData, let session = urlSession {
             let task = session.downloadTask(withResumeData: resumeData)
             task.taskDescription = String(terminID)
@@ -1385,7 +1421,7 @@ public final class IOSDownloadManager: ObservableObject {
 
     private func presentDownloadSettings() {
         guard let container = modelContainer, let presenter = Self.topViewController() else { return }
-        let settings = DownloadsSettingsView()
+        let settings = DownloadsSettingsView(showsLogout: false)
             .environmentObject(self)
             .modelContainer(container)
         presenter.present(UIHostingController(rootView: settings), animated: true)
@@ -1895,6 +1931,7 @@ public final class IOSDownloadManager: ObservableObject {
     /// Clears all download rows, offline detail JSON, settings, and files (e.g. on logout).
     public static func purgeAllOnLogout(container: ModelContainer) {
         DownloadPreferences.shared.resetAll()
+        shared.resetSessionStateForLogout()
         let ctx = ModelContext(container)
         if let episodes = try? ctx.fetch(FetchDescriptor<StoredDownloadedEpisode>()) {
             for row in episodes {

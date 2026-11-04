@@ -281,6 +281,10 @@ struct DownloadsSettingsView: View {
     @EnvironmentObject private var downloadManager: IOSDownloadManager
     @ObservedObject private var preferences = DownloadPreferences.shared
 
+    /// Aus der Rückfrage heraus liegt die Ansicht womöglich über einem anderen Sheet (z. B. der
+    /// Warteschlange); die Abmelde-Bestätigung am Root wäre dann verdeckt. Dort darum ohne „Abmelden“.
+    var showsLogout = true
+
     @State private var maxPickIndex: Int = 2
     @State private var retentionWeeks: Int = 0
 
@@ -329,17 +333,19 @@ struct DownloadsSettingsView: View {
                     Text("Sendungen in der Warteschlange werden heruntergeladen und nach dem Hören wieder gelöscht. Selbst gestartete Downloads bleiben erhalten. Im Datensparmodus und bei vollem Speicherlimit wird nicht automatisch geladen.")
                 }
 
-                Section {
-                    Button("Abmelden", role: .destructive) {
-                        // Sheet zuerst schließen: Die Bestätigung hängt am Root (`ContentView`) und wäre sonst verdeckt.
-                        dismiss()
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 400_000_000)
-                            APIClient.shared.requestLogoutConfirmation()
+                if showsLogout {
+                    Section {
+                        Button("Abmelden", role: .destructive) {
+                            // Sheet zuerst schließen: Die Bestätigung hängt am Root (`ContentView`) und wäre sonst verdeckt.
+                            dismiss()
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 400_000_000)
+                                APIClient.shared.requestLogoutConfirmation()
+                            }
                         }
+                    } header: {
+                        Text("Konto")
                     }
-                } header: {
-                    Text("Konto")
                 }
             }
             .navigationTitle("Download-Einstellungen")
