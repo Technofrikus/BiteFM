@@ -61,6 +61,9 @@ public class APIClient: ObservableObject {
     @Published var didFinishInitialBootstrap = false
     /// Set when a main list fetch fails with a connectivity error and the UI might be empty; cleared on any successful list refresh.
     @Published public private(set) var lastListRefreshFailedWithoutNetwork = false
+    /// Zählt erfolgreiche Archiv-Abgleiche mit SwiftData (`Neu im Archiv`). Signal für Beobachter außerhalb
+    /// von SwiftUI-`@Query` (z. B. die Watch-Liste), dass sich die gespeicherten Ausgaben geändert haben könnten.
+    @Published public private(set) var archiveRevision = 0
 
     var modelContainer: ModelContainer?
 
@@ -1152,6 +1155,7 @@ public class APIClient: ObservableObject {
                             
                             if let container {
                                 try await self.syncWithDatabase(items: items, container: container)
+                                await MainActor.run { self.archiveRevision += 1 }
                             }
                         } catch {
                             LogManager.shared.log("FAILED to decode or sync archive: \(error)", type: .error)

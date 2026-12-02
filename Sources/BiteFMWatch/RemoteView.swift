@@ -40,12 +40,11 @@ struct RemoteView: View {
     private let volumeVisibleDuration: Duration = .seconds(1.5)
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { geo in
-                content(in: geo)
-            }
-            .overlay(alignment: .topLeading) { volumeOverlay }
+        // Liegt im Navigationsstapel über der Liste (`BiteFMWatchApp`); oben links ist der Zurück-Pfeil.
+        GeometryReader { geo in
+            content(in: geo)
         }
+        .overlay(alignment: .topLeading) { volumeOverlay }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 link.refresh()

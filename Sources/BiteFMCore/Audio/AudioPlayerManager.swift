@@ -983,6 +983,13 @@ public class AudioPlayerManager: NSObject, ObservableObject {
     /// Archiv-Ausgabe wird dabei nicht verworfen, sondern kommt an den Anfang der Warteschlange zurück
     /// (Position bleibt gespeichert) — außer sie ist fast zu Ende gehört. Live wird nicht eingereiht.
     public func playFromQueue(_ item: ArchiveItem) {
+        playKeepingInterrupted(item)
+    }
+
+    /// Startet eine beliebige Ausgabe (aus der Warteschlange oder nicht) und legt die unterbrochene
+    /// Archiv-Ausgabe wie bei `playFromQueue` an den Anfang der Warteschlange — außer sie ist fast zu Ende
+    /// gehört. Genutzt von der Watch, wo ein versehentlicher Tipp nichts verlieren soll.
+    public func playKeepingInterrupted(_ item: ArchiveItem) {
         let interrupted: ArchiveItem? = {
             guard !isLive, let current = currentItem, current.terminID != item.terminID else { return nil }
             let dur: Double = {

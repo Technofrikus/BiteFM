@@ -10,7 +10,7 @@ struct ComplicationEntry: TimelineEntry {
 
 struct ComplicationProvider: TimelineProvider {
     func placeholder(in context: Context) -> ComplicationEntry {
-        ComplicationEntry(date: Date(), state: .init(kind: .archive, title: "Sendung", subtitle: "", songTitle: nil, isPlaying: false,
+        ComplicationEntry(date: Date(), state: .init(kind: .archive, terminID: nil, title: "Sendung", subtitle: "", songTitle: nil, isPlaying: false,
                                                      isPreparing: false, canSkipNext: false, errorMessage: nil, updatedAt: Date()))
     }
 

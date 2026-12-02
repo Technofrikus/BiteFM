@@ -13,6 +13,7 @@ final class WatchRemoteServer: NSObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var lastSentState: WatchRemote.State?
+    private var lastSentLibrary: WatchRemote.Library?
     private var pushWorkItem: DispatchWorkItem?
     private var volumeObservation: NSKeyValueObservation?
 
@@ -48,7 +49,8 @@ final class WatchRemoteServer: NSObject {
             player.$preparingArchiveItemID.map { _ in () }.eraseToAnyPublisher(),
             player.$currentPlaylistItemID.map { _ in () }.eraseToAnyPublisher(),
             player.$userFacingPlaybackError.map { _ in () }.eraseToAnyPublisher(),
-            LiveMetadataStore.shared.$liveMetadata.map { _ in () }.eraseToAnyPublisher()
+            LiveMetadataStore.shared.$liveMetadata.map { _ in () }.eraseToAnyPublisher(),
+            WatchLibrarySource.changes
         )
         .sink { [weak self] in self?.schedulePush() }
         .store(in: &cancellables)
@@ -68,13 +70,18 @@ final class WatchRemoteServer: NSObject {
         let session = WCSession.default
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
         let state = currentState()
+        let library = currentLibrary()
         // `updatedAt` ignorieren, sonst wäre jeder Zustand „neu“.
-        var comparable = state
-        comparable.updatedAt = lastSentState?.updatedAt ?? state.updatedAt
-        guard comparable != lastSentState else { return }
+        var comparableState = state
+        comparableState.updatedAt = lastSentState?.updatedAt ?? state.updatedAt
+        var comparableLibrary = library
+        comparableLibrary.updatedAt = lastSentLibrary?.updatedAt ?? library.updatedAt
+        guard comparableState != lastSentState || comparableLibrary != lastSentLibrary else { return }
+        // Der Application Context wird immer als Ganzes ersetzt → Zustand und Liste gemeinsam senden.
         do {
-            try session.updateApplicationContext(state.message)
+            try session.updateApplicationContext(Self.message(state: state, library: library))
             lastSentState = state
+            lastSentLibrary = library
         } catch {
             LogManager.shared.log("Watch: updateApplicationContext failed: \(error.localizedDescription)", type: .error)
         }
@@ -89,8 +96,10 @@ final class WatchRemoteServer: NSObject {
             case .archive: return .archive
             }
         }()
+        let player = AudioPlayerManager.shared
         return WatchRemote.State(
             kind: kind,
+            terminID: kind == .archive ? player.currentItem?.terminID : nil,
             title: summary.title,
             subtitle: summary.subtitle,
             songTitle: summary.songTitle,
@@ -102,10 +111,51 @@ final class WatchRemoteServer: NSObject {
         )
     }
 
-    private func handle(_ command: WatchRemote.Command) -> (ok: Bool, state: WatchRemote.State) {
+    private static func message(state: WatchRemote.State, library: WatchRemote.Library) -> [String: Any] {
+        var message = state.message
+        if let data = library.encoded() { message[WatchRemote.libraryKey] = data }
+        return message
+    }
+
+    private func currentLibrary() -> WatchRemote.Library {
+        let snapshot = WatchLibrarySource.snapshot()
+        return WatchRemote.Library(
+            queue: snapshot.queue.map(Self.entry),
+            recent: snapshot.recent.map(Self.entry),
+            showsAllUnplayed: snapshot.filter == .allUnplayed,
+            isLoaded: true,
+            updatedAt: Date()
+        )
+    }
+
+    private static func entry(_ item: ArchiveItem) -> WatchRemote.Library.Entry {
+        WatchRemote.Library.Entry(
+            terminID: item.terminID,
+            title: item.sendungTitel,
+            subtitle: item.untertitelTermin.isEmpty ? item.untertitelSendung : item.untertitelTermin,
+            dateLabel: shortDate(item.datumDe)
+        )
+    }
+
+    /// „01.12.2026“ → „01.12.“ (auf der Uhr ist kein Platz fürs Jahr).
+    private static func shortDate(_ datumDe: String) -> String {
+        let parts = datumDe.split(separator: ".")
+        guard parts.count >= 2 else { return datumDe }
+        return "\(parts[0]).\(parts[1])."
+    }
+
+    private func handle(_ command: WatchRemote.Command, terminID: Int?)
+        async -> (ok: Bool, state: WatchRemote.State, library: WatchRemote.Library) {
         let player = AudioPlayerManager.shared
-        LogManager.shared.log("Watch command: \(command.rawValue)", type: .info)
+        let queue = PlaybackQueueStore.shared
+        LogManager.shared.log("Watch command: \(command.rawValue)\(terminID.map { " \($0)" } ?? "")", type: .info)
         var ok = true
+        var failure: String?
+        let item: ArchiveItem? = terminID.flatMap(WatchLibrarySource.item(terminID:))
+        if command.needsTerminID, item == nil {
+            ok = false
+            failure = "Ausgabe nicht gefunden."
+        }
         switch command {
         case .resume:
             ok = player.resumeLastPlayback()
@@ -117,13 +167,25 @@ final class WatchRemoteServer: NSObject {
             if player.canSkipNext { player.skipNext() } else { ok = false }
         case .status:
             break
+        case .library:
+            await WatchLibrarySource.refreshArchive()
+        case .play:
+            // Wie ein Sprung in der Warteschlange: die unterbrochene Ausgabe geht nicht verloren.
+            if let item { player.playKeepingInterrupted(item) }
+        case .playNext:
+            if let item { queue.playNext(item) }
+        case .enqueue:
+            if let item { queue.enqueue(item) }
+        case .dequeue:
+            if let terminID { queue.remove(terminID: terminID) }
         }
         var state = currentState()
         if !ok, state.errorMessage == nil {
-            state.errorMessage = command == .next ? "Kein nächster Titel." : "Nichts zum Fortsetzen gefunden."
+            state.errorMessage = failure
+                ?? (command == .next ? "Kein nächster Titel." : "Nichts zum Fortsetzen gefunden.")
         }
         schedulePush()
-        return (ok, state)
+        return (ok, state, currentLibrary())
     }
 }
 
@@ -148,6 +210,7 @@ extension WatchRemoteServer: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         let raw = message[WatchRemote.commandKey] as? String
+        let terminID = message[WatchRemote.terminIDKey] as? Int
         // Reply-Handler ist nicht Sendable; über eine Box auf den MainActor reichen.
         let reply = ReplyBox(replyHandler)
         Task { @MainActor in
@@ -155,8 +218,8 @@ extension WatchRemoteServer: WCSessionDelegate {
                 reply.send([WatchRemote.okKey: false])
                 return
             }
-            let result = self.handle(command)
-            var response = result.state.message
+            let result = await self.handle(command, terminID: terminID)
+            var response = Self.message(state: result.state, library: result.library)
             response[WatchRemote.okKey] = result.ok
             reply.send(response)
         }
@@ -164,9 +227,10 @@ extension WatchRemoteServer: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let raw = message[WatchRemote.commandKey] as? String
+        let terminID = message[WatchRemote.terminIDKey] as? Int
         Task { @MainActor in
             guard let command = raw.flatMap(WatchRemote.Command.init(rawValue:)) else { return }
-            _ = self.handle(command)
+            _ = await self.handle(command, terminID: terminID)
         }
     }
 }
