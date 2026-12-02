@@ -23,6 +23,35 @@ final class AppRestorationStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    // MARK: - Last playback source
+
+    func testPersistsAndReloadsLastPlaybackSource() {
+        let store = AppRestorationStore(defaults: defaults, storageKey: storageKey, writeDebounce: 0)
+        store.setLastPlaybackSource(.live(.hh))
+        store.flushNow()
+
+        let reloaded = AppRestorationStore(defaults: defaults, storageKey: storageKey, writeDebounce: 0)
+        XCTAssertEqual(reloaded.validLastPlaybackSource, .live(.hh))
+
+        reloaded.setLastPlaybackSource(.archive)
+        reloaded.flushNow()
+        let again = AppRestorationStore(defaults: defaults, storageKey: storageKey, writeDebounce: 0)
+        XCTAssertEqual(again.validLastPlaybackSource, .archive)
+    }
+
+    func testDecodesSnapshotWrittenBeforeLastPlaybackSourceExisted() throws {
+        // Ältere App-Versionen kannten `lastPlaybackSource` nicht — der Snapshot darf dadurch nicht verworfen werden.
+        let json = """
+        {"version":1,"savedAt":"\(ISO8601DateFormatter().string(from: Date()))","selectedRoot":{"archive":{}},
+         "navigationRoutes":{"archive":[],"favorites":[],"archiveNew":[]}}
+        """
+        defaults.set(Data(json.utf8), forKey: storageKey)
+
+        let store = AppRestorationStore(defaults: defaults, storageKey: storageKey, writeDebounce: 0)
+        XCTAssertEqual(store.validSelectedRoot, .archive)
+        XCTAssertNil(store.validLastPlaybackSource)
+    }
+
     // MARK: - Root selection
 
     func testPersistsAndReloadsSelectedRoot() {

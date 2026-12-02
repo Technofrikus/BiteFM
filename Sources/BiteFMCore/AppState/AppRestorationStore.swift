@@ -74,6 +74,19 @@ public final class AppRestorationStore: ObservableObject {
         scheduleFlush()
     }
 
+    public func setLastPlaybackSource(_ source: AppRestorationState.LastPlaybackSource) {
+        guard state.lastPlaybackSource != source else { return }
+        state.lastPlaybackSource = source
+        state.savedAt = Date()
+        scheduleFlush()
+    }
+
+    /// Zuletzt gestartete Quelle, sofern der Snapshot nicht veraltet ist.
+    public var validLastPlaybackSource: AppRestorationState.LastPlaybackSource? {
+        guard !isStale(savedAt: state.savedAt) else { return nil }
+        return state.lastPlaybackSource
+    }
+
     /// Aktualisiert nur Position/Status der bereits gespeicherten Sitzung — sehr häufige Schreiboperation, daher gedrosselt.
     public func updatePlaybackPosition(_ position: Double, duration: Double, wasPlaying: Bool) {
         guard var session = state.lastPlaybackSession else { return }

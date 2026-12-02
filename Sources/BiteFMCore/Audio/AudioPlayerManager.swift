@@ -21,8 +21,16 @@ public class AudioPlayerManager: NSObject, ObservableObject {
     #if os(iOS)
     private var audioInterruptionObserver: NSObjectProtocol?
     private var mediaServicesResetObserver: NSObjectProtocol?
+    private var didBecomeActiveObserver: NSObjectProtocol?
     private var wasPlayingBeforeInterruption = false
+    /// `true`, wenn die Session nur mit `.mixWithOthers` aktiviert werden konnte (Start aus dem Hintergrund,
+    /// z. B. per Watch). Sobald möglich wird wieder auf die exklusive Long-Form-Session gewechselt.
+    private var isUsingMixableSessionFallback = false
     #endif
+    /// Zeitpunkt der letzten Pause. Ein Livestream, der länger pausiert war, wird neu aufgebaut statt den
+    /// veralteten Puffer (bzw. eine tote HTTP-Verbindung) fortzusetzen.
+    private var pausedAt: Date?
+    private let liveResumeRebuildThreshold: TimeInterval = 30
     @Published public var isPlaying = false {
         didSet { ActivePlaybackStore.shared.notifyActiveStateChanged() }
     }
@@ -159,6 +167,43 @@ public class AudioPlayerManager: NSObject, ObservableObject {
                 LogManager.shared.log("Siri Now-Playing-Donation fehlgeschlagen: \(error.localizedDescription)", type: .error)
             }
         }
+    }
+
+    /// Meldet den Livestream an Siri (Kopfhörer-Vorschläge, „Zuletzt gehört“), damit BiteFM auch nach reinem
+    /// Live-Hören als Vorschlag erscheint. `NowPlayingIntentHandler` startet ihn über den Identifier wieder.
+    private func donateLiveIntent(streamType: StreamType) {
+        let station = INMediaItem(
+            identifier: Self.liveIntentIdentifier(for: streamType),
+            title: "BiteFM Live · \(streamType.displayName)",
+            type: .radioStation,
+            artwork: nil
+        )
+        let intent = INPlayMediaIntent(
+            mediaItems: [station],
+            mediaContainer: nil,
+            playShuffled: false,
+            playbackRepeatMode: .none,
+            resumePlayback: false,
+            playbackQueueLocation: .now,
+            playbackSpeed: nil,
+            mediaSearch: nil
+        )
+        let interaction = INInteraction(intent: intent, response: nil)
+        interaction.identifier = Self.liveIntentIdentifier(for: streamType)
+        interaction.donate { error in
+            if let error {
+                LogManager.shared.log("Siri Live-Donation fehlgeschlagen: \(error.localizedDescription)", type: .error)
+            }
+        }
+    }
+
+    static func liveIntentIdentifier(for streamType: StreamType) -> String {
+        "live-\(streamType.rawValue)"
+    }
+
+    static func streamType(fromLiveIntentIdentifier identifier: String) -> StreamType? {
+        guard identifier.hasPrefix("live-") else { return nil }
+        return StreamType(rawValue: String(identifier.dropFirst("live-".count)))
     }
 
     /// Löscht eine frühere Donation, damit eine fertig gehörte Ausgabe nicht mehr als „Fortsetzen“-Vorschlag
@@ -384,23 +429,90 @@ public class AudioPlayerManager: NSObject, ObservableObject {
     /// of app startup because `.playback` activation pauses audio owned by another app.
     private func activateAudioSessionThenStartPlayback() {
         Task { @MainActor [weak self] in
-            let activationError = await Task.detached { () -> String? in
+            let outcome = await Task.detached { Self.activatePlaybackSession() }.value
+
+            guard let self else { return }
+            switch outcome {
+            case .failed(let message):
+                LogManager.shared.log("Failed to activate AVAudioSession for playback: \(message)", type: .error)
+                self.userFacingPlaybackError = "Wiedergabe konnte nicht gestartet werden."
+                self.isPlaying = false
+                self.clearPreparingPlayback()
+            case .exclusive:
+                self.isUsingMixableSessionFallback = false
+                self.startPlayerPlayback()
+            case .mixableFallback:
+                self.isUsingMixableSessionFallback = true
+                self.startPlayerPlayback()
+                self.upgradeToExclusiveSessionIfNeeded(reason: "after background start")
+            }
+        }
+    }
+
+    private enum SessionActivationOutcome: Sendable {
+        case exclusive
+        case mixableFallback
+        case failed(String)
+    }
+
+    /// Aktiviert die exklusive `.playback`-Session. Aus dem Hintergrund (z. B. von der Watch geweckt) verweigert
+    /// iOS das mit `cannotInterruptOthers`; dann starten wir mischbar (`.mixWithOthers`), was im Hintergrund
+    /// erlaubt ist, und wechseln danach so bald wie möglich zurück.
+    nonisolated private static func activatePlaybackSession() -> SessionActivationOutcome {
+        let session = AVAudioSession.sharedInstance()
+        // Nach einem früheren Fallback zuerst wieder exklusiv versuchen.
+        if session.categoryOptions.contains(.mixWithOthers) {
+            restoreExclusiveCategory(session)
+        }
+        do {
+            try session.setActive(true)
+            return .exclusive
+        } catch let error as NSError where error.code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue {
+            LogManager.shared.log("AudioSession: exclusive activation refused in background (cannotInterruptOthers); trying mixable fallback", type: .info)
+            do {
+                // `.longFormAudio` ist mit `.mixWithOthers` nicht kombinierbar → Default-Policy.
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try session.setActive(true)
+                return .mixableFallback
+            } catch {
+                restoreExclusiveCategory(session)
+                return .failed("mixable fallback: \(error.localizedDescription)")
+            }
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    nonisolated private static func restoreExclusiveCategory(_ session: AVAudioSession) {
+        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+    }
+
+    /// Wechselt von der mischbaren Notfall-Session zurück zur exklusiven Long-Form-Session. Nur damit wird BiteFM
+    /// wieder „Now Playing“-App (Sperrbildschirm, Kopfhörer-Tasten, Watch „Jetzt läuft“).
+    private func upgradeToExclusiveSessionIfNeeded(reason: String) {
+        guard isUsingMixableSessionFallback else { return }
+        Task { @MainActor [weak self] in
+            let error = await Task.detached { () -> String? in
+                let session = AVAudioSession.sharedInstance()
                 do {
-                    try AVAudioSession.sharedInstance().setActive(true)
+                    try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+                    try session.setActive(true)
                     return nil
                 } catch {
                     return error.localizedDescription
                 }
             }.value
-
             guard let self else { return }
-            if let activationError {
-                LogManager.shared.log("Failed to activate AVAudioSession for playback: \(activationError)", type: .error)
-                self.userFacingPlaybackError = "Wiedergabe konnte nicht gestartet werden."
-                self.isPlaying = false
-                self.clearPreparingPlayback()
+            if let error {
+                LogManager.shared.log("AudioSession: upgrade to exclusive session failed (\(reason)): \(error)", type: .info)
             } else {
-                self.startPlayerPlayback()
+                self.isUsingMixableSessionFallback = false
+                LogManager.shared.log("AudioSession: upgraded to exclusive session (\(reason))", type: .info)
+                if self.isLive {
+                    self.updateNowPlayingWithMetadata(LiveMetadataStore.shared.liveMetadata)
+                } else if self.currentItem != nil {
+                    self.updateNowPlayingForArchive()
+                }
             }
         }
     }
@@ -429,6 +541,18 @@ public class AudioPlayerManager: NSObject, ObservableObject {
                 }
             }
         }
+
+        if didBecomeActiveObserver == nil {
+            didBecomeActiveObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.upgradeToExclusiveSessionIfNeeded(reason: "app became active")
+                }
+            }
+        }
     }
 
     /// A media-server restart leaves existing AVPlayer instances orphaned. Dispose the player and
@@ -438,6 +562,8 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         tearDownPlayer()
         isPlaying = false
         isStalled = false
+        isUsingMixableSessionFallback = false
+        pausedAt = Date()
         clearPreparingPlayback()
         updatePlaybackRate(0.0)
         setupAudioSession()
@@ -806,6 +932,7 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         if duration > 0 {
             nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration
         }
+        nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         
         if let currentInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo {
             nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = currentInfo[MPNowPlayingInfoPropertyPlaybackRate]
@@ -922,11 +1049,130 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         resetListeningProgressTracking()
         guard let url = streamType.streamURL else { return }
 
+        restorationStore?.setLastPlaybackSource(.live(streamType))
+        // Auch ohne sichtbare Live-UI (Start per Watch/Kurzbefehl im Hintergrund) Sendung/Song aktuell halten.
+        LiveMetadataStore.shared.startPolling()
         play(url: url, startAt: 0)
 
         // Initial setup for now playing, will be updated by metadata poll
         setupNowPlayingLive()
+        if let metadata = LiveMetadataStore.shared.liveMetadata {
+            updateNowPlayingWithMetadata(metadata)
+        }
         updatePlaybackRate(1.0)
+        #if os(iOS)
+        donateLiveIntent(streamType: streamType)
+        #endif
+    }
+
+    // MARK: - Weiter abspielen (Kopfhörer, Watch, Kurzbefehl, Siri)
+
+    /// Setzt fort, was zuletzt lief — unabhängig davon, ob der Player noch existiert, die App frisch (ggf. nur im
+    /// Hintergrund) gestartet wurde oder ein Livestream lange pausiert war. Reihenfolge:
+    /// 1. Live geladen → nach längerer Pause Stream neu aufbauen, sonst fortsetzen.
+    /// 2. Archiv-Ausgabe geladen → fortsetzen (Audio-Pipeline bei Bedarf neu aufbauen).
+    /// 3. Nichts geladen → zuletzt gestartete Quelle aus dem Restoration-Store (Live oder letzte Ausgabe).
+    /// 4. Sonst die nächste Ausgabe der Warteschlange.
+    /// Gibt `false` zurück, wenn es nichts zum Abspielen gibt.
+    @discardableResult
+    public func resumeLastPlayback() -> Bool {
+        if isPlaying || preparingArchiveItemID != nil { return true }
+        userFacingPlaybackError = nil
+
+        // Zuletzt lief Live: auch dann Live starten, wenn ContentView inzwischen nur den (älteren) Archiv-
+        // Schnappschuss visuell wiederhergestellt hat.
+        if !isLive, currentItem == nil || isRestoredPlaceholder,
+           case .live(let streamType)? = restorationStore?.validLastPlaybackSource {
+            LogManager.shared.log("Resume: starting last live stream \(streamType.rawValue)", type: .info)
+            Task { await playLive(streamType: streamType) }
+            return true
+        }
+
+        if isLive, let streamType = currentStreamType {
+            let pausedLong = pausedAt.map { Date().timeIntervalSince($0) > liveResumeRebuildThreshold } ?? true
+            if player == nil || pausedLong {
+                Task { await playLive(streamType: streamType) }
+            } else {
+                startPlayback()
+            }
+            return true
+        }
+
+        if currentItem == nil {
+            restoreLastSessionSnapshotIfNeeded()
+        }
+
+        if let item = currentItem {
+            if player == nil || isRestoredPlaceholder {
+                let resumeAt = currentTime
+                isRestoredPlaceholder = false
+                play(item: item, initialPosition: resumeAt > 0 ? resumeAt : nil)
+            } else {
+                startPlayback()
+            }
+            return true
+        }
+
+        return playNextFromQueue()
+    }
+
+    private var lastSourceIsLive: Bool {
+        if case .live? = restorationStore?.validLastPlaybackSource { return true }
+        return false
+    }
+
+    /// Kompakter Zustand für Fernbedienungen (Watch). Fällt auf die zuletzt gestartete Quelle zurück, wenn
+    /// (noch) nichts geladen ist, damit die Watch „Weiter: …“ anzeigen kann.
+    public var playbackSummary: PlaybackSummary {
+        if isLive, let streamType = currentStreamType {
+            let metadata = LiveMetadataStore.shared.liveMetadata
+            return PlaybackSummary(
+                kind: .live,
+                title: metadata?.showTitle(for: streamType) ?? "BiteFM Live",
+                subtitle: metadata?.showSubtitle(for: streamType) ?? "",
+                songTitle: metadata?.currentTrack(for: streamType),
+                isPlaying: isPlaying,
+                isPreparing: isStalled,
+                canSkipNext: false
+            )
+        }
+        if let item = currentItem, !(isRestoredPlaceholder && lastSourceIsLive) {
+            return PlaybackSummary(
+                kind: .archive,
+                title: item.sendungTitel,
+                subtitle: item.subtitle,
+                songTitle: currentArchiveSongTitle,
+                isPlaying: isPlaying,
+                isPreparing: preparingArchiveItemID != nil || isStalled,
+                canSkipNext: canSkipNext
+            )
+        }
+        switch restorationStore?.validLastPlaybackSource {
+        case .live?:
+            return PlaybackSummary(kind: .live, title: "BiteFM Live", subtitle: "", songTitle: nil,
+                                   isPlaying: false, isPreparing: false, canSkipNext: false)
+        default:
+            if let session = restorationStore?.validLastPlaybackSession {
+                return PlaybackSummary(kind: .archive, title: session.item.sendungTitel, subtitle: session.item.subtitle,
+                                       songTitle: nil, isPlaying: false, isPreparing: false, canSkipNext: false)
+            }
+            return PlaybackSummary(kind: .none, title: "", subtitle: "", songTitle: nil,
+                                   isPlaying: false, isPreparing: false, canSkipNext: false)
+        }
+    }
+
+    /// „Künstler – Titel“ des gerade laufenden Playlist-Eintrags einer Archiv-Ausgabe.
+    private var currentArchiveSongTitle: String? {
+        guard let id = currentPlaylistItemID,
+              let song = currentPlaylist?.first(where: { $0.id == id }) else { return nil }
+        let artist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = song.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch (artist.isEmpty, title.isEmpty) {
+        case (false, false): return "\(artist) – \(title)"
+        case (true, false): return title
+        case (false, true): return artist
+        case (true, true): return nil
+        }
     }
 
     public func clearPlaybackError() {
@@ -1009,6 +1255,10 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         
         nowPlayingInfo[MPMediaItemPropertyTitle] = currentTrack
         nowPlayingInfo[MPMediaItemPropertyArtist] = currentShow
+        nowPlayingInfo[MPNowPlayingInfoPropertyIsLiveStream] = true
+        nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        // Ohne Rate zeigt der Sperrbildschirm nach jedem Metadaten-Update „pausiert“.
+        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         #if os(iOS)
         Self.applyBrandArtworkToNowPlayingInfo(&nowPlayingInfo)
         #endif
@@ -1037,10 +1287,12 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         player.play()
         isPlaying = true
         isStalled = false
+        pausedAt = nil
         updatePlaybackRate(1.0)
 
         // App-weiten Wiedergabe-Snapshot anlegen, sobald eine archivierte Ausgabe gespielt wird (Live wird ausgespart).
         if !isLive, let item = currentItem {
+            restorationStore?.setLastPlaybackSource(.archive)
             persistRestorationSession(wasPlaying: true)
             #if os(iOS)
             donateNowPlayingIntent(item: item, resumable: true)
@@ -1167,8 +1419,9 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         }
     }
     
-    func pause() {
+    public func pause() {
         player?.pause()
+        pausedAt = Date()
         isPlaying = false
         clearPreparingPlayback()
         updatePlaybackRate(0.0)
@@ -1183,15 +1436,9 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         if isPlaying {
             pause()
         } else {
-            userFacingPlaybackError = nil
-            // Aus rein wiederhergestelltem Snapshot heraus muss die Audio-Pipeline erst aufgebaut werden.
-            if isRestoredPlaceholder, let item = currentItem, !isLive {
-                let resumeAt = currentTime
-                isRestoredPlaceholder = false
-                play(item: item, initialPosition: resumeAt)
-                return
-            }
-            startPlayback()
+            // Baut bei Bedarf die Audio-Pipeline neu auf (wiederhergestellter Snapshot, verworfener Player,
+            // lange pausierter Livestream).
+            resumeLastPlayback()
         }
     }
 
@@ -1210,17 +1457,15 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         
         playCommandToken = commandCenter.playCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
+            // Auch nach einem Cold Launch im Hintergrund (ContentView noch nicht sichtbar, kein Player)
+            // die zuletzt gespielte Quelle starten statt still nichts zu tun.
+            let canResume = self.currentItem != nil || self.isLive
+                || self.restorationStore?.validLastPlaybackSource != nil
+                || self.restorationStore?.validLastPlaybackSession != nil
             Task { @MainActor in
-                self.userFacingPlaybackError = nil
-                if self.isRestoredPlaceholder, let item = self.currentItem, !self.isLive {
-                    let resumeAt = self.currentTime
-                    self.isRestoredPlaceholder = false
-                    self.play(item: item, initialPosition: resumeAt)
-                    return
-                }
-                self.startPlayback()
+                self.resumeLastPlayback()
             }
-            return .success
+            return canResume ? .success : .noActionableNowPlayingItem
         }
 
         pauseCommandToken = commandCenter.pauseCommand.addTarget { [weak self] _ in
@@ -1258,6 +1503,9 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         var nowPlayingInfo = [String: Any]()
         nowPlayingInfo[MPMediaItemPropertyTitle] = "BiteFM Live"
         nowPlayingInfo[MPMediaItemPropertyArtist] = "Radio für gute Musik"
+        nowPlayingInfo[MPNowPlayingInfoPropertyIsLiveStream] = true
+        nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = 1.0
         #if os(iOS)
         Self.applyBrandArtworkToNowPlayingInfo(&nowPlayingInfo)
         #endif

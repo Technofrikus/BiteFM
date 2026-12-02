@@ -13,6 +13,9 @@ public struct AppRestorationState: Codable, Equatable {
     public var savedAt: Date
     public var selectedRoot: SelectedRoot?
     public var lastPlaybackSession: PlaybackSession?
+    /// Was zuletzt gestartet wurde (Archiv oder Live). Optional, damit ältere Snapshots ohne dieses Feld weiter dekodieren.
+    /// Grundlage für „Weiter abspielen“ von außen (Kopfhörer-Play nach Cold Launch, Watch, Kurzbefehl).
+    public var lastPlaybackSource: LastPlaybackSource?
     public var navigationRoutes: NavigationRoutes
 
     public init(
@@ -20,13 +23,26 @@ public struct AppRestorationState: Codable, Equatable {
         savedAt: Date = Date(),
         selectedRoot: SelectedRoot? = nil,
         lastPlaybackSession: PlaybackSession? = nil,
+        lastPlaybackSource: LastPlaybackSource? = nil,
         navigationRoutes: NavigationRoutes = NavigationRoutes()
     ) {
         self.version = version
         self.savedAt = savedAt
         self.selectedRoot = selectedRoot
         self.lastPlaybackSession = lastPlaybackSession
+        self.lastPlaybackSource = lastPlaybackSource
         self.navigationRoutes = navigationRoutes
+    }
+}
+
+// MARK: - Last playback source
+
+extension AppRestorationState {
+    /// Zuletzt gestartete Quelle. Live wird nur als Quelle gemerkt (nicht automatisch beim Cold Launch abgespielt),
+    /// damit ein explizites „Weiter abspielen“ den Livestream statt einer älteren Archiv-Ausgabe startet.
+    public enum LastPlaybackSource: Codable, Equatable {
+        case archive
+        case live(StreamType)
     }
 }
 

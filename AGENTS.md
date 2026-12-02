@@ -40,6 +40,7 @@ BiteFM is a native radio client for ByteFM, built for macOS and iOS using SwiftU
   - `Downloads/` — `IOSDownloadManager` (iOS only) + models.
   - `Utils/` — pure helpers (`ArchivAudioURL`, `ArchiveSectionHelpers`).
   - `BiteFMBootstrap.swift` — SwiftData container + service wiring (`configureServices`).
+- **Apple Watch** (`BiteFMWatch` + `BiteFMWatchWidget`, eingebettet in `BiteFMiOS`): reine Fernbedienung, die Watch spielt nichts selbst ab. Nachrichtenformat in `Sources/BiteFMWatchShared/WatchRemoteProtocol.swift` (in iOS- und Watch-Targets einkompiliert, nicht in SPM). iPhone-Seite: `Sources/BiteFMiOS/WatchRemoteServer.swift` → `AudioPlayerManager.resumeLastPlayback()`. Complication-Tap öffnet `bitefm-watch://resume` (setzt zuletzt Gespieltes fort, nicht automatisch Live). App Group `group.com.Moinboards.BiteFM` teilt den Zustand zwischen Watch-App und Complication. Watch-Code wird von `swift build` nicht geprüft — `xcodebuild -scheme BiteFMiOS -destination 'generic/platform=iOS Simulator' build` baut iOS + Watch.
 - **UI**: Pure SwiftUI with adaptive layouts for Mac and iPhone.
 - **Data**: `SwiftData` for persistent storage of archive items and playback history.
 - **Audio**: `AVFoundation` (`AVPlayer`) for streaming and archive playback.

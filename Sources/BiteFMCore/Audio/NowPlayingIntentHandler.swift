@@ -25,6 +25,11 @@ extension AudioPlayerManager {
     /// Startet die Ausgabe hinter einem Siri-Vorschlag. Ohne erkennbare Ausgabe wird die zuletzt
     /// gehörte fortgesetzt. Gibt `false` zurück, wenn nichts abgespielt werden konnte.
     func playFromNowPlayingIntent(identifier: String?) -> Bool {
+        if let streamType = identifier.flatMap(Self.streamType(fromLiveIntentIdentifier:)) {
+            if isLive, currentStreamType == streamType, isPlaying { return true }
+            Task { await playLive(streamType: streamType) }
+            return true
+        }
         guard let terminID = identifier.flatMap(Self.terminID(fromNowPlayingIntentIdentifier:)) else {
             return resumeLastArchivePlayback()
         }
@@ -34,8 +39,7 @@ extension AudioPlayerManager {
         }
         if currentItem?.terminID == terminID {
             // Bereits geladen (auch als wiederhergestellter Schnappschuss) — an der aktuellen Stelle weiter.
-            if !isPlaying { togglePlayPause() }
-            return true
+            return resumeLastPlayback()
         }
         // Ohne `initialPosition` setzt `play(item:)` an der gespeicherten Position fort.
         play(item: item)
@@ -43,12 +47,7 @@ extension AudioPlayerManager {
     }
 
     private func resumeLastArchivePlayback() -> Bool {
-        if currentItem == nil {
-            restoreLastSessionSnapshotIfNeeded()
-        }
-        guard currentItem != nil, !isLive else { return false }
-        if !isPlaying { togglePlayPause() }
-        return true
+        resumeLastPlayback()
     }
 
     /// Sucht die Ausgabe in allen lokalen Quellen, aus denen Vorschläge stammen können — ohne Netzwerk,

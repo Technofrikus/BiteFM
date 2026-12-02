@@ -35,6 +35,8 @@ struct BiteFMiOSApp: App {
         do {
             let container = try BiteFMBootstrap.createModelContainer()
             BiteFMBootstrap.configureServices(modelContainer: container)
+            // Früh aktivieren: Die Watch kann die App im Hintergrund wecken, ohne dass eine View erscheint.
+            WatchRemoteServer.shared.activate()
             self.container = container
             LogManager.shared.log("ModelContainer initialized (iOS)", type: .info)
         } catch {
