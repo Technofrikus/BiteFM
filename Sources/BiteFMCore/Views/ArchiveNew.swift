@@ -17,6 +17,18 @@ struct ArchiveNew: View {
     ]) 
     private var storedItems: [StoredArchiveItem]
     
+    /// iPhone-Tab „Aktuell“: flache Live-Zeile über den neuen Sendungen (Mac/iPad haben Live in der Sidebar).
+    private let showsLiveCard: Bool
+
+    init(showsLiveCard: Bool = false) {
+        self.showsLiveCard = showsLiveCard
+    }
+
+    /// Welche Zeilen gerade sichtbar sind, um oben den obersten sichtbaren Tag als Titel zu zeigen.
+    /// Nicht beobachtet: nur `visibleDayTitle` löst Neuzeichnen aus.
+    @State private var visibleRows = VisibleRowTracker()
+    @State private var visibleDayTitle: String?
+
     @State private var hidePlayed = false
     @State private var favoritesOnly = false
     /// Narrow snapshot of the favorite/played state `BroadcastRow` needs, sourced from the
@@ -87,6 +99,20 @@ struct ArchiveNew: View {
         ZStack {
             ScrollViewReader { proxy in
                 List {
+                    if showsLiveCard {
+                        Section {
+                            LiveNowCard()
+                                .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                                .onAppear {
+                                    visibleRows.liveCardVisible = true
+                                    updateVisibleDayTitle(order: sections)
+                                }
+                                .onDisappear {
+                                    visibleRows.liveCardVisible = false
+                                    updateVisibleDayTitle(order: sections)
+                                }
+                        }
+                    }
                     ForEach(sections, id: \.dayStart) { section in
                         Section(header: Text(section.header)) {
                             let rows = section.items
@@ -109,6 +135,10 @@ struct ArchiveNew: View {
                                 // Spacer-Zeile, da `List` sonst eine Mindesthöhe erzwingt.
                                 .listRowInsets(EdgeInsets(top: top, leading: 10, bottom: bottom, trailing: 12))
                                 .id(storedItem.terminID)
+                                .modifier(VisibleRowReporter(enabled: showsLiveCard) { visible in
+                                    visibleRows.setRow(storedItem.terminID, day: section.dayStart, visible: visible)
+                                    updateVisibleDayTitle(order: sections)
+                                })
                             }
                             }
                         }
@@ -121,7 +151,8 @@ struct ArchiveNew: View {
                 #else
                 .listStyle(.inset)
                 #endif
-                .opacity(filtered.isEmpty ? 0 : 1)
+                // Mit Live-Karte bleibt die Liste sichtbar, damit Live auch bei leerem Filter erreichbar ist.
+                .opacity(filtered.isEmpty && !showsLiveCard ? 0 : 1)
                 .task {
                     await apiClient.fetchArchive()
                     refreshDaySections()
@@ -151,6 +182,7 @@ struct ArchiveNew: View {
             }
         }
         .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
+        .modifier(PhoneTabTitle(enabled: showsLiveCard, title: visibleDayTitle ?? "Aktuell"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -181,6 +213,68 @@ struct ArchiveNew: View {
         }
         .onDisappear {
             // Kein Scroll-Anker-Restore mehr: Scroll-Position wird nicht mehr gespeichert.
+        }
+    }
+}
+
+// MARK: - Sichtbarer Tag als Titel (iPhone-Tab „Aktuell“)
+
+typealias ArchiveDaySection = (dayStart: Date, header: String, items: [StoredArchiveItem])
+
+extension ArchiveNew {
+    /// Live-Karte sichtbar → „Aktuell“; sonst der Tag der obersten sichtbaren Zeile.
+    fileprivate func updateVisibleDayTitle(order: [ArchiveDaySection]) {
+        guard showsLiveCard else { return }
+        var title: String?
+        if !visibleRows.liveCardVisible {
+            title = order.first(where: { visibleRows.isDayVisible($0.dayStart) })?.header
+        }
+        if title != visibleDayTitle {
+            visibleDayTitle = title
+        }
+    }
+}
+
+/// Nicht beobachtete Ablage der sichtbaren Zeilen (Änderungen lösen kein Neuzeichnen aus).
+final class VisibleRowTracker {
+    var liveCardVisible = false
+    private var visibleRowDays: [Int: Date] = [:]
+
+    func setRow(_ id: Int, day: Date, visible: Bool) {
+        visibleRowDays[id] = visible ? day : nil
+    }
+
+    func isDayVisible(_ day: Date) -> Bool {
+        visibleRowDays.values.contains(day)
+    }
+}
+
+/// `onAppear`/`onDisappear` kommen in `List` zuverlässig, wenn eine Zeile ins Bild kommt oder es verlässt —
+/// anders als Positionsmessungen, die beim Scrollen von UIKit nicht immer neu ausgelöst werden.
+private struct VisibleRowReporter: ViewModifier {
+    let enabled: Bool
+    let report: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onAppear { report(true) }
+                .onDisappear { report(false) }
+        } else {
+            content
+        }
+    }
+}
+
+private struct PhoneTabTitle: ViewModifier {
+    let enabled: Bool
+    let title: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.navigationTitle(title)
+        } else {
+            content
         }
     }
 }

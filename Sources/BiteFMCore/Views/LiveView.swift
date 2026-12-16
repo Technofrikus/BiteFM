@@ -9,7 +9,8 @@ struct LiveView: View {
     @EnvironmentObject private var playerManager: AudioPlayerManager
     @EnvironmentObject private var nowPlayingDetail: NowPlayingDetailStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedStream: StreamType = .web
+    /// Geteilt mit der Live-Karte in „Aktuell“, damit Karte und Vollansicht denselben Stream meinen.
+    @AppStorage(LiveStreamPreference.storageKey) private var selectedStream: StreamType = .web
 
     init(enablePolling: Bool = true, showsMetadataUI: Bool = true, showsArtwork: Bool = true) {
         self.enablePolling = enablePolling
@@ -132,11 +133,11 @@ struct LiveView: View {
         }
         .onAppear {
             guard enablePolling else { return }
-            liveMetadataStore.startPolling()
+            liveMetadataStore.beginObserving()
         }
         .onDisappear {
             guard enablePolling else { return }
-            liveMetadataStore.stopPolling()
+            liveMetadataStore.endObserving(keepPolling: playerManager.isLive)
         }
         .alert("Wiedergabe", isPresented: .init(
             get: { playerManager.userFacingPlaybackError != nil },

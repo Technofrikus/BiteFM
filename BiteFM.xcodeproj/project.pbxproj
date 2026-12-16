@@ -120,6 +120,7 @@
 		585335CF4703E96CE7C918B5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		693E411911621EAB813385EE /* PlaybackQueueStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueueStoreTests.swift; sourceTree = "<group>"; };
 		6B1897C1A1AF6C918E9F538F /* PlaybackIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackIntents.swift; sourceTree = "<group>"; };
+		6B486BBF19FE8FEBA5930D60 /* Mac */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Mac; path = .; sourceTree = SOURCE_ROOT; };
 		6D2DE03226D581FD499D0937 /* ArchiveSectionerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveSectionerTests.swift; sourceTree = "<group>"; };
 		6FD4885D96A1A79C3D8D9CEF /* BiteFMiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BiteFMiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		763CBFAC634C316DC89BAE92 /* BiteFM.sdef */ = {isa = PBXFileReference; path = BiteFM.sdef; sourceTree = "<group>"; };
@@ -134,7 +135,6 @@
 		A7F13A3FE936F6BAB659C0F8 /* WatchLibraryBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLibraryBuilderTests.swift; sourceTree = "<group>"; };
 		ABD4F8305DA80311B05F07B5 /* BiteFMMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiteFMMacApp.swift; sourceTree = "<group>"; };
 		AD912B8E3F7AD1CC548BD8AA /* ChangeFavoriteResponseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangeFavoriteResponseTests.swift; sourceTree = "<group>"; };
-		B2B131EE96867DA1857013B2 /* BiteFM */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BiteFM; path = .; sourceTree = SOURCE_ROOT; };
 		B8FF8FF840232410B5084D40 /* FavoriteTrackItemDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteTrackItemDecodingTests.swift; sourceTree = "<group>"; };
 		C8D731A890D97D69C6E7427B /* BiteFMMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BiteFMMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA19D25A1292204530A2539B /* WatchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchControls.swift; sourceTree = "<group>"; };
@@ -279,7 +279,7 @@
 		C439494213899DB48A4B81DC /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				B2B131EE96867DA1857013B2 /* BiteFM */,
+				6B486BBF19FE8FEBA5930D60 /* Mac */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -738,7 +738,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -884,7 +884,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

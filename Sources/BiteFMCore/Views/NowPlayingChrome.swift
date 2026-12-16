@@ -508,13 +508,11 @@ private struct ExpandedLiveNowPlayingContent: View {
             scrollAtTop?.wrappedValue = minY >= -6
         }
         .onAppear {
-            liveMetadataStore.startPolling()
+            liveMetadataStore.beginObserving()
         }
         .onDisappear {
             // Live-Stream läuft weiter (Mini-Player / andere UI): Metadaten-Polling nicht beenden.
-            if !playerManager.isLive {
-                liveMetadataStore.stopPolling()
-            }
+            liveMetadataStore.endObserving(keepPolling: playerManager.isLive)
         }
     }
 

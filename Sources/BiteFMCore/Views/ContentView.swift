@@ -88,11 +88,10 @@ private struct LoggedInRootView: View {
         case show(Show)
     }
 
+    /// iPhone-Tabs. „Aktuell“ (`archiveNew`) trägt oben die Live-Karte, „Archiv“ oben die Favoriten.
     enum MainTab: Hashable {
-        case live
         case archiveNew
         case archive
-        case favorites
         #if os(iOS)
         case downloads
         #endif
@@ -101,7 +100,7 @@ private struct LoggedInRootView: View {
     @State private var selection: SidebarItem? = .live
     @State private var isFavoritesExpanded: Bool = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var selectedTab: MainTab = .live
+    @State private var selectedTab: MainTab = .archiveNew
     @State private var logoutAlertPresented: Bool = false
     @State private var isNowPlayingExpanded: Bool = false
     @State private var didApplyRestoredRoot: Bool = false
@@ -109,9 +108,10 @@ private struct LoggedInRootView: View {
     /// Eine Sidebar-`show(...)`-Wiederherstellung kann beim ersten `task` noch nicht greifen, wenn `apiClient.shows`
     /// gerade nachgeladen wird. Wir versuchen es einmalig, sobald die Sendungsliste gefüllt ist.
     @State private var pendingShowRestoreSlug: String?
-    /// Tiefe Navigation des iPhone-Favoriten-Tabs. Nur stabile, semantische Routen — keine View-Hierarchie.
-    @State private var favoritesPath: [AppRestorationState.DeepRoute] = []
-    @State private var didApplyRestoredFavoritesPath: Bool = false
+    /// Tiefe Navigation des iPhone-Archiv-Tabs (Sendungen, Favoriten-Ausgaben/-Tracks).
+    /// Nur stabile, semantische Routen — keine View-Hierarchie.
+    @State private var archivePath: [AppRestorationState.DeepRoute] = []
+    @State private var didApplyRestoredArchivePath: Bool = false
     #if os(iOS)
     @State private var didApplyOfflineLaunchTab = false
     #endif
@@ -141,7 +141,7 @@ private struct LoggedInRootView: View {
         .task {
             applyRestoredRootIfNeeded()
             restorePlaybackSnapshotIfNeeded()
-            applyRestoredFavoritesPathIfNeeded(shows: apiClient.shows)
+            applyRestoredArchivePathIfNeeded(shows: apiClient.shows)
             #if os(iOS)
             await applyOfflineLaunchOverrideIfNeeded()
             #endif
@@ -149,7 +149,7 @@ private struct LoggedInRootView: View {
         .onChange(of: apiClient.shows) { _, newShows in
             // Sidebar-`show(...)`-Eintrag kann erst zugewiesen werden, sobald die Sendungsliste verfügbar ist.
             applyRestoredShowSelectionIfPending(shows: newShows)
-            applyRestoredFavoritesPathIfNeeded(shows: newShows)
+            applyRestoredArchivePathIfNeeded(shows: newShows)
         }
         .onChange(of: selectedTab) { _, newTab in
             persistSelectedTab(newTab)
@@ -157,8 +157,8 @@ private struct LoggedInRootView: View {
         .onChange(of: selection) { _, newSelection in
             persistSelectedSidebarItem(newSelection)
         }
-        .onChange(of: favoritesPath) { _, newPath in
-            persistFavoritesPath(newPath)
+        .onChange(of: archivePath) { _, newPath in
+            persistArchivePath(newPath)
         }
         .alert("Abmelden?", isPresented: $logoutAlertPresented) {
             Button("Abbrechen", role: .cancel) {}
@@ -262,13 +262,13 @@ private struct LoggedInRootView: View {
             IPhoneTabShellWithBottomAccessory(
                 selectedTab: $selectedTab,
                 isNowPlayingExpanded: $isNowPlayingExpanded,
-                favoritesPath: $favoritesPath
+                archivePath: $archivePath
             )
         } else {
             IPhoneTabShellLegacyInset(
                 selectedTab: $selectedTab,
                 isNowPlayingExpanded: $isNowPlayingExpanded,
-                favoritesPath: $favoritesPath
+                archivePath: $archivePath
             )
         }
     }
@@ -279,40 +279,24 @@ private struct LoggedInRootView: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
-        @Binding var favoritesPath: [AppRestorationState.DeepRoute]
+        @Binding var archivePath: [AppRestorationState.DeepRoute]
 
         var body: some View {
             let miniActive = playerManager.currentItem != nil || playerManager.isLive
             TabView(selection: $selectedTab) {
-                Tab("Live", systemImage: "radio", value: MainTab.live) {
+                Tab("Aktuell", systemImage: "clock", value: MainTab.archiveNew) {
                     NavigationStack {
-                        LiveView()
-                        .navigationTitle("Live")
-                        .navigationBarTitleDisplayMode(.large)
-                    }
-                }
-
-                Tab("Neu", systemImage: "clock", value: MainTab.archiveNew) {
-                    NavigationStack {
-                        ArchiveNew()
-                        .navigationTitle("Neu im Archiv")
+                        // Titel setzt ArchiveNew selbst: „Aktuell“, beim Scrollen der sichtbare Tag.
+                        ArchiveNew(showsLiveCard: true)
                         .navigationBarTitleDisplayMode(.large)
                     }
                 }
 
                 Tab("Archiv", systemImage: "archivebox", value: MainTab.archive) {
-                    NavigationStack {
-                        ArchiveView()
-                    }
-                }
-
-                Tab("Favoriten", systemImage: "heart.fill", value: MainTab.favorites) {
-                    NavigationStack(path: $favoritesPath) {
-                        FavoritesHubView()
-                        .navigationTitle("Favoriten")
-                        .navigationBarTitleDisplayMode(.large)
+                    NavigationStack(path: $archivePath) {
+                        ArchiveView(isPhoneTabRoot: true, path: $archivePath)
                         .navigationDestination(for: AppRestorationState.DeepRoute.self) { route in
-                            FavoritesRouteDestination(route: route)
+                            ArchiveRouteDestination(route: route)
                         }
                     }
                 }
@@ -343,42 +327,25 @@ private struct LoggedInRootView: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
-        @Binding var favoritesPath: [AppRestorationState.DeepRoute]
+        @Binding var archivePath: [AppRestorationState.DeepRoute]
 
         var body: some View {
             TabView(selection: $selectedTab) {
                 NavigationStack {
-                    LiveView()
-                    .navigationTitle("Live")
+                    ArchiveNew(showsLiveCard: true)
                     .navigationBarTitleDisplayMode(.large)
                 }
-                .tabItem { Label("Live", systemImage: "radio") }
-                .tag(MainTab.live)
-
-                NavigationStack {
-                    ArchiveNew()
-                    .navigationTitle("Neu im Archiv")
-                    .navigationBarTitleDisplayMode(.large)
-                }
-                .tabItem { Label("Neu", systemImage: "clock") }
+                .tabItem { Label("Aktuell", systemImage: "clock") }
                 .tag(MainTab.archiveNew)
 
-                NavigationStack {
-                    ArchiveView()
+                NavigationStack(path: $archivePath) {
+                    ArchiveView(isPhoneTabRoot: true, path: $archivePath)
+                    .navigationDestination(for: AppRestorationState.DeepRoute.self) { route in
+                        ArchiveRouteDestination(route: route)
+                    }
                 }
                 .tabItem { Label("Archiv", systemImage: "archivebox") }
                 .tag(MainTab.archive)
-
-                NavigationStack(path: $favoritesPath) {
-                    FavoritesHubView()
-                    .navigationTitle("Favoriten")
-                    .navigationBarTitleDisplayMode(.large)
-                    .navigationDestination(for: AppRestorationState.DeepRoute.self) { route in
-                        FavoritesRouteDestination(route: route)
-                    }
-                }
-                .tabItem { Label("Favoriten", systemImage: "heart.fill") }
-                .tag(MainTab.favorites)
 
                 NavigationStack {
                     DownloadsView()
@@ -459,31 +426,38 @@ private struct LoggedInRootView: View {
     }
     #endif
 
-    private func applyRestoredFavoritesPathIfNeeded(shows: [Show]) {
-        guard !didApplyRestoredFavoritesPath else { return }
+    private func applyRestoredArchivePathIfNeeded(shows: [Show]) {
+        guard !didApplyRestoredArchivePath else { return }
         // Auf Mac/iPad gibt es keinen iPhone-Tab-`NavigationStack`; in dem Fall überspringen wir die Wiederherstellung,
         // ohne den Snapshot zu verwerfen — beim nächsten iPhone-Start kann er weiterhin greifen.
         guard useCompactRoot else { return }
 
-        let raw = restorationStore.validNavigationRoutes.favorites
-        let sanitized = sanitizeFavoritesRoutes(raw, shows: shows)
+        // Migration: früher lag dieser Pfad im eigenen Favoriten-Tab. Einmalig übernehmen und dort leeren.
+        let routes = restorationStore.validNavigationRoutes
+        let raw = routes.archive.isEmpty ? routes.favorites : routes.archive
+        // Ohne Sendungsliste lässt sich ein `show(...)`-Pfad noch nicht prüfen: später erneut versuchen.
+        if raw.contains(where: { if case .show = $0 { return true } else { return false } }), shows.isEmpty { return }
+        let sanitized = sanitizeArchiveRoutes(raw, shows: shows)
 
         // Wenn der Snapshot ungültig wurde (Sendung nicht mehr da) und sich dadurch die Liste verkürzt, sollten wir ihn auch
         // im Speicher angleichen, damit kein veraltetes Ziel beim nächsten Start erneut probiert wird.
-        if sanitized.count != raw.count {
-            restorationStore.setFavoritesPath(sanitized)
+        if sanitized != routes.archive {
+            restorationStore.setArchivePath(sanitized)
+        }
+        if !routes.favorites.isEmpty {
+            restorationStore.setFavoritesPath([])
         }
 
-        didApplyRestoredFavoritesPath = true
+        didApplyRestoredArchivePath = true
         guard !sanitized.isEmpty else { return }
 
         // Pfad nur anwenden, wenn der Nutzer den Tab nicht inzwischen selbst weiternavigiert hat.
-        if favoritesPath.isEmpty {
-            favoritesPath = sanitized
+        if archivePath.isEmpty {
+            archivePath = sanitized
         }
     }
 
-    private func sanitizeFavoritesRoutes(_ routes: [AppRestorationState.DeepRoute], shows: [Show]) -> [AppRestorationState.DeepRoute] {
+    private func sanitizeArchiveRoutes(_ routes: [AppRestorationState.DeepRoute], shows: [Show]) -> [AppRestorationState.DeepRoute] {
         // Wir entfernen `show(...)`-Routen, deren Sendung wir aktuell nicht (mehr) kennen — entweder weil sie nicht mehr
         // existiert oder weil die Sendungsliste schlicht noch nicht geladen ist; im zweiten Fall versucht es ein erneutes
         // `apply` nach dem nächsten `apiClient.shows`-Update.
@@ -499,11 +473,10 @@ private struct LoggedInRootView: View {
         }
     }
 
-    private func persistFavoritesPath(_ path: [AppRestorationState.DeepRoute]) {
-        // Wir akzeptieren auch das vorgezogene Schreiben vor `didApplyRestoredFavoritesPath`,
-        // damit eine vom System wiederhergestellte Tab-Auswahl nicht den gespeicherten Pfad sofort zurücksetzt:
-        // erst nach erstem Restore wird `favoritesPath` verändert.
-        restorationStore.setFavoritesPath(path)
+    private func persistArchivePath(_ path: [AppRestorationState.DeepRoute]) {
+        // Erst nach dem ersten Restore schreiben, sonst überschreibt der leere Startpfad den gespeicherten.
+        guard didApplyRestoredArchivePath else { return }
+        restorationStore.setArchivePath(path)
     }
 
     private func persistSelectedTab(_ tab: MainTab) {
@@ -519,10 +492,8 @@ private struct LoggedInRootView: View {
 
     private static func selectedRoot(forTab tab: MainTab) -> AppRestorationState.SelectedRoot {
         switch tab {
-        case .live: return .live
         case .archiveNew: return .archiveNew
         case .archive: return .archive
-        case .favorites: return .favoritesHub
         #if os(iOS)
         case .downloads: return .downloads
         #endif
@@ -531,10 +502,9 @@ private struct LoggedInRootView: View {
 
     private static func mainTab(from root: AppRestorationState.SelectedRoot) -> MainTab? {
         switch root {
-        case .live: return .live
-        case .archiveNew: return .archiveNew
-        case .archive: return .archive
-        case .favoritesHub, .favoriteEpisodes, .favoriteTracks, .show: return .favorites
+        // Live und Favoriten sind auf dem iPhone keine eigenen Tabs mehr.
+        case .live, .archiveNew: return .archiveNew
+        case .archive, .favoritesHub, .favoriteEpisodes, .favoriteTracks, .show: return .archive
         case .downloads:
             #if os(iOS)
             return .downloads
@@ -657,45 +627,9 @@ private struct LoggedInRootView: View {
     }
 }
 
-/// iPhone (compact): hub for favorites instead of sidebar section.
-///
-/// Verwendet typisierte `NavigationLink(value:)`-Routen, damit der iPhone-Favoriten-Tab
-/// seinen aktuellen Pfad serialisiert wiederherstellen kann.
-private struct FavoritesHubView: View {
-    @EnvironmentObject private var apiClient: APIClient
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink(value: AppRestorationState.DeepRoute.favoriteEpisodes) {
-                    Label("Favoriten: Ausgaben", systemImage: "heart.text.square")
-                }
-                NavigationLink(value: AppRestorationState.DeepRoute.favoriteTracks) {
-                    Label("Favoriten: Tracks", systemImage: "music.note")
-                }
-            }
-
-            let favorites = apiClient.shows.filter { apiClient.isFavorite(show: $0) }
-            if !favorites.isEmpty {
-                Section("Favoriten-Sendungen") {
-                    ForEach(favorites) { show in
-                        NavigationLink(value: AppRestorationState.DeepRoute.show(slug: show.slug, title: show.titel, id: show.id)) {
-                            Text(show.titel)
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Favoriten")
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #endif
-    }
-}
-
 /// Mapper von `DeepRoute` auf konkrete Detail-Views — wird vom typisierten `NavigationStack`
-/// im Favoriten-Tab über `navigationDestination(for:)` aufgerufen.
-private struct FavoritesRouteDestination: View {
+/// im iPhone-Archiv-Tab über `navigationDestination(for:)` aufgerufen.
+private struct ArchiveRouteDestination: View {
     @EnvironmentObject private var apiClient: APIClient
     let route: AppRestorationState.DeepRoute
 

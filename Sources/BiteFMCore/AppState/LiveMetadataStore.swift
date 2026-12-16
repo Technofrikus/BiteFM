@@ -47,6 +47,29 @@ public final class LiveMetadataStore: ObservableObject {
         pollingTask = nil
     }
 
+    /// Anzahl sichtbarer Views, die Live-Metadaten anzeigen (Live-Karte in „Aktuell“, `LiveView`, …).
+    private var observerCount = 0
+
+    /// Für sichtbare Live-UI: startet das Polling nur, wenn es nicht schon läuft. Gezählt, damit sich
+    /// zwei gleichzeitig sichtbare Views (z. B. Live-Karte und darauf geschobene `LiveView`) beim
+    /// Wechsel nicht gegenseitig das Polling abschalten — `onAppear`/`onDisappear` kommen bei
+    /// Navigation in keiner festen Reihenfolge.
+    func beginObserving() {
+        observerCount += 1
+        if pollingTask == nil {
+            startPolling()
+        }
+    }
+
+    /// Gegenstück zu `beginObserving()`. Stoppt erst, wenn keine Live-UI mehr sichtbar ist und
+    /// `keepPolling` (z. B. laufender Live-Stream) es nicht verlangt.
+    func endObserving(keepPolling: Bool) {
+        observerCount = max(0, observerCount - 1)
+        if observerCount == 0 && !keepPolling {
+            stopPolling()
+        }
+    }
+
     // MARK: - Fetch
 
     private func fetch() async {

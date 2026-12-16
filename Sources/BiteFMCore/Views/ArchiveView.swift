@@ -14,7 +14,19 @@ struct ArchiveView: View {
     @State private var searchText = ""
     @State private var hoveredIndexSymbol: String?
     @State private var lastIndexDragSymbol: String?
-    @State private var favoritesOnly = false
+    /// Bleibt über App-Starts erhalten: seit die Favoriten im Archiv-Tab liegen, ist „nur Favoriten“
+    /// für viele die Standardansicht.
+    @AppStorage("archiveFavoritesOnly") private var favoritesOnly = false
+
+    /// iPhone-Tab „Archiv“: kein eigener `NavigationStack` (den liefert der Tab mit wiederherstellbarem Pfad),
+    /// typisierte `DeepRoute`-Links und oben die Favoriten-Kacheln (Ausgaben / Tracks).
+    private let isPhoneTabRoot: Bool
+    private let path: Binding<[AppRestorationState.DeepRoute]>?
+
+    init(isPhoneTabRoot: Bool = false, path: Binding<[AppRestorationState.DeepRoute]>? = nil) {
+        self.isPhoneTabRoot = isPhoneTabRoot
+        self.path = path
+    }
 
     /// Memo-Cache für die A–Z-Gruppierung. Wird nur neu berechnet, wenn sich die echten
     /// Eingaben (gefilterte Sendungen) ändern — nicht bei jedem `body`-Durchlauf. Schützt davor,
@@ -97,7 +109,16 @@ struct ArchiveView: View {
     }
     
     var body: some View {
-        NavigationStack {
+        if isPhoneTabRoot {
+            archiveContent
+        } else {
+            NavigationStack {
+                archiveContent
+            }
+        }
+    }
+
+    private var archiveContent: some View {
             ScrollViewReader { proxy in
                 archiveContainer(proxy: proxy)
                 .navigationTitle("Archiv")
@@ -107,17 +128,17 @@ struct ArchiveView: View {
                 .searchable(text: $searchText, prompt: "Sendung suchen...")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Menu {
-                            Button(action: { favoritesOnly.toggle() }) {
-                                Label(
-                                    favoritesOnly ? "Alle Sendungen" : "Nur Favoriten",
-                                    systemImage: favoritesOnly ? "heart.fill" : "heart"
-                                )
-                            }
+                        // Einzige Option → direkt schaltbar statt Menü.
+                        Button {
+                            withAnimation(.snappy) { favoritesOnly.toggle() }
                         } label: {
-                            Image(systemName: "slider.horizontal.3")
+                            Image(systemName: favoritesOnly ? "heart.fill" : "heart")
+                                .foregroundStyle(favoritesOnly ? Color.pink : Color.primary)
+                                .contentTransition(.symbolEffect(.replace))
                         }
-                        .help("Optionen")
+                        .accessibilityLabel("Nur Favoriten")
+                        .accessibilityValue(favoritesOnly ? "Ein" : "Aus")
+                        .help(favoritesOnly ? "Alle Sendungen anzeigen" : "Nur Favoriten-Sendungen anzeigen")
                     }
                 }
                 .task {
@@ -135,7 +156,6 @@ struct ArchiveView: View {
                 }
                 .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
             }
-        }
     }
 
     @ViewBuilder
@@ -168,6 +188,13 @@ struct ArchiveView: View {
     private func archiveList(proxy: ScrollViewProxy) -> some View {
         ZStack {
             List {
+                if isPhoneTabRoot, searchText.isEmpty {
+                    Section {
+                        favoriteShortcutTiles
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    }
+                }
                 ForEach(letterSections, id: \.letter) { section in
                     Section {
                         let shows = section.shows
@@ -257,6 +284,57 @@ struct ArchiveView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// Zwei flache Kacheln nebeneinander statt zwei Listenzeilen: halbe Höhe, gleiche Wege.
+    private var favoriteShortcutTiles: some View {
+        HStack(spacing: 10) {
+            favoriteShortcutTile(title: "Ausgaben", systemImage: "heart.text.square", route: .favoriteEpisodes)
+            favoriteShortcutTile(title: "Tracks", systemImage: "music.note", route: .favoriteTracks)
+        }
+    }
+
+    private func favoriteShortcutTile(
+        title: String,
+        systemImage: String,
+        route: AppRestorationState.DeepRoute
+    ) -> some View {
+        Button {
+            path?.wrappedValue.append(route)
+        } label: {
+            HStack(spacing: 10) {
+                // Wie die übrigen Symbole der App: schlichte Kontur, grau, ohne farbige Fläche.
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Favoriten")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(tileBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        // `.plain`: zwei Knöpfe in einer `List`-Zeile bleiben einzeln antippbar, ohne Akzent-Tönung der Texte.
+        .buttonStyle(.plain)
+        .accessibilityLabel("Favoriten: \(title)")
+    }
+
+    private var tileBackground: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color.secondary.opacity(0.1)
+        #endif
     }
 
     private var archiveListDimmedForPlaceholder: Bool {
@@ -440,6 +518,16 @@ struct ArchiveView: View {
         return Color.clear
     }
     
+    /// iPhone-Tab: typisierte Route (Pfad wird wiederhergestellt); sonst direkte Ziel-View.
+    @ViewBuilder
+    private func showLink<Label: View>(for show: Show, @ViewBuilder label: () -> Label) -> some View {
+        if isPhoneTabRoot {
+            NavigationLink(value: AppRestorationState.DeepRoute.show(slug: show.slug, title: show.titel, id: show.id), label: label)
+        } else {
+            NavigationLink(destination: BroadcastListView(show: show), label: label)
+        }
+    }
+
     /// Typo wie bei „Neu im Archiv“ (`BroadcastRow`: `.headline` / `.subheadline`, Herz `.body`).
     @ViewBuilder
     private func showRow(for show: Show, rowInsets: EdgeInsets) -> some View {
@@ -452,7 +540,7 @@ struct ArchiveView: View {
         let rowVerticalPadding: CGFloat = 0
         #endif
 
-        NavigationLink(destination: BroadcastListView(show: show)) {
+        showLink(for: show) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
