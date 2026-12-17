@@ -72,6 +72,8 @@ private struct LoggedInRootView: View {
     @EnvironmentObject private var apiClient: APIClient
     @EnvironmentObject private var playerManager: AudioPlayerManager
     @EnvironmentObject private var restorationStore: AppRestorationStore
+    /// Nur für das Badge an „Als Nächstes“ in der Seitenleiste.
+    @ObservedObject private var playbackQueue = PlaybackQueueStore.shared
     #if os(iOS)
     @EnvironmentObject private var downloadManager: IOSDownloadManager
     #endif
@@ -79,6 +81,7 @@ private struct LoggedInRootView: View {
     enum SidebarItem: Hashable {
         case live
         case archiveNew
+        case upNext
         case archive
         #if os(iOS)
         case downloads
@@ -95,6 +98,7 @@ private struct LoggedInRootView: View {
         #if os(iOS)
         case downloads
         #endif
+        case upNext
     }
 
     @State private var selection: SidebarItem? = .live
@@ -174,6 +178,14 @@ private struct LoggedInRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: APIClient.requestLogoutConfirmationNotification)) { _ in
             logoutAlertPresented = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bitefmShowUpNext)) { _ in
+            isNowPlayingExpanded = false
+            if useCompactRoot {
+                selectedTab = .upNext
+            } else {
+                selection = .upNext
+            }
         }
         .onChange(of: playerManager.currentItem?.id) { _, _ in
             if playerManager.currentItem == nil && !playerManager.isLive {
@@ -277,6 +289,8 @@ private struct LoggedInRootView: View {
     @available(iOS 26.1, *)
     private struct IPhoneTabShellWithBottomAccessory: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
+        /// Nur für das Badge am Tab „Als Nächstes“; ändert sich selten.
+        @ObservedObject private var queue = PlaybackQueueStore.shared
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
         @Binding var archivePath: [AppRestorationState.DeepRoute]
@@ -306,6 +320,13 @@ private struct LoggedInRootView: View {
                         DownloadsView()
                     }
                 }
+
+                Tab("Playlist", systemImage: "list.bullet.circle", value: MainTab.upNext) {
+                    NavigationStack {
+                        UpNextView()
+                    }
+                }
+                .badge(queue.items.count)
             }
             .tabBarMinimizeBehavior(.automatic)
             .tabViewBottomAccessory(isEnabled: miniActive) {
@@ -325,6 +346,8 @@ private struct LoggedInRootView: View {
     /// iOS 17–26.0: `safeAreaInset` + klassische `tabItem`-Tabs.
     private struct IPhoneTabShellLegacyInset: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
+        /// Nur für das Badge am Tab „Als Nächstes“; ändert sich selten.
+        @ObservedObject private var queue = PlaybackQueueStore.shared
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
         @Binding var archivePath: [AppRestorationState.DeepRoute]
@@ -352,6 +375,13 @@ private struct LoggedInRootView: View {
                 }
                 .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
                 .tag(MainTab.downloads)
+
+                NavigationStack {
+                    UpNextView()
+                }
+                .tabItem { Label("Playlist", systemImage: "list.bullet.circle") }
+                .badge(queue.items.count)
+                .tag(MainTab.upNext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if playerManager.currentItem != nil || playerManager.isLive {
@@ -497,6 +527,7 @@ private struct LoggedInRootView: View {
         #if os(iOS)
         case .downloads: return .downloads
         #endif
+        case .upNext: return .upNext
         }
     }
 
@@ -505,6 +536,7 @@ private struct LoggedInRootView: View {
         // Live und Favoriten sind auf dem iPhone keine eigenen Tabs mehr.
         case .live, .archiveNew: return .archiveNew
         case .archive, .favoritesHub, .favoriteEpisodes, .favoriteTracks, .show: return .archive
+        case .upNext: return .upNext
         case .downloads:
             #if os(iOS)
             return .downloads
@@ -518,6 +550,7 @@ private struct LoggedInRootView: View {
         switch item {
         case .live: return .live
         case .archiveNew: return .archiveNew
+        case .upNext: return .upNext
         case .archive: return .archive
         case .favoriteEpisodes: return .favoriteEpisodes
         case .favoriteTracks: return .favoriteTracks
@@ -536,6 +569,7 @@ private struct LoggedInRootView: View {
         case .favoriteEpisodes: return .favoriteEpisodes
         case .favoriteTracks: return .favoriteTracks
         case .favoritesHub: return nil
+        case .upNext: return .upNext
         case .downloads:
             #if os(iOS)
             return .downloads
@@ -558,6 +592,10 @@ private struct LoggedInRootView: View {
                     NavigationLink(value: SidebarItem.archiveNew) {
                         Label("Neu im Archiv", systemImage: "clock")
                     }
+                    NavigationLink(value: SidebarItem.upNext) {
+                        Label("Playlist", systemImage: "list.bullet.circle")
+                    }
+                    .badge(playbackQueue.items.count)
                     NavigationLink(value: SidebarItem.archive) {
                         Label("Archiv", systemImage: "archivebox")
                     }
@@ -604,6 +642,8 @@ private struct LoggedInRootView: View {
                     case .archiveNew:
                         ArchiveNew()
                             .navigationTitle("Neu im Archiv")
+                    case .upNext:
+                        UpNextView()
                     case .archive:
                         ArchiveView()
                     #if os(iOS)

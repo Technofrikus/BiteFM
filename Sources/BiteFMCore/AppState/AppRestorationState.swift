@@ -59,6 +59,8 @@ extension AppRestorationState {
         case favoriteEpisodes
         case favoriteTracks
         case favoritesHub
+        /// „Als Nächstes“ (Warteschlange + Endlos-Wiedergabe).
+        case upNext
         /// Sidebar-Eintrag „Sendung als Favorit“. `slug` ist der App-interne Slug (vom `Show`-Modell abgeleitet),
         /// `title` als Fallback bei fehlendem Slug.
         case show(slug: String, title: String)
@@ -72,6 +74,7 @@ extension AppRestorationState {
             case .favoriteEpisodes: return "favoriteEpisodes"
             case .favoriteTracks: return "favoriteTracks"
             case .favoritesHub: return "favoritesHub"
+            case .upNext: return "upNext"
             case .show(let slug, _): return "show:\(slug)"
             }
         }

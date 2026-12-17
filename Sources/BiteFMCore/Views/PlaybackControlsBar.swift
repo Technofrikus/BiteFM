@@ -18,6 +18,7 @@ enum PlaybackTimeFormatting {
 struct PlaybackTransportButtons: View {
     @EnvironmentObject private var playerManager: AudioPlayerManager
     @ObservedObject private var queue = PlaybackQueueStore.shared
+    @ObservedObject private var continuous = ContinuousPlaybackStore.shared
     var useKeyboardShortcut: Bool = false
     /// 1.0 = Standard (z. B. Player-Leiste); >1 für „Wiedergabe“-Sheet.
     var iconScale: CGFloat = 1
@@ -56,7 +57,7 @@ struct PlaybackTransportButtons: View {
                     systemName: "forward.end.fill",
                     iconSide: 18 * s,
                     hitSide: 44 * s
-                ) { playerManager.playNextFromQueue() }
+                ) { playerManager.playNextUpcoming() }
                 .accessibilityLabel("Nächste Ausgabe")
             }
         }
@@ -108,7 +109,7 @@ struct PlaybackTransportButtons: View {
             }
 
             if showNextEditionButton {
-                Button(action: { playerManager.playNextFromQueue() }) {
+                Button(action: { playerManager.playNextUpcoming() }) {
                     Image(systemName: "forward.end.fill")
                         .resizable()
                         .scaledToFit()
@@ -117,20 +118,25 @@ struct PlaybackTransportButtons: View {
                         .symbolRenderingMode(.monochrome)
                 }
                 .buttonStyle(.plain)
-                .help(queue.nextItem.map { "Nächste Ausgabe: \($0.sendungTitel) (⌥⌘→)" } ?? "Nächste Ausgabe")
+                .help(nextEdition.map { "Nächste Ausgabe: \($0.sendungTitel) (⌥⌘→)" } ?? "Nächste Ausgabe")
             }
         }
         #endif
     }
 
-    /// Titelsprung oder — am Ende der Titelliste — nächste Ausgabe aus der Warteschlange.
-    private var canSkipNext: Bool {
-        playerManager.currentPlaylist != nil || !queue.isEmpty
+    /// Was als nächste Ausgabe käme: Warteschlange vor Endlos-Wiedergabe.
+    private var nextEdition: ArchiveItem? {
+        queue.nextItem ?? continuous.nextItem
     }
 
-    /// Eigener Sprung zur nächsten Ausgabe der Warteschlange — nur sichtbar, wenn eine ansteht.
+    /// Titelsprung oder — am Ende der Titelliste — nächste Ausgabe (Warteschlange oder Endlos-Wiedergabe).
+    private var canSkipNext: Bool {
+        playerManager.currentPlaylist != nil || nextEdition != nil
+    }
+
+    /// Eigener Sprung zur nächsten Ausgabe — nur sichtbar, wenn eine ansteht.
     private var showNextEditionButton: Bool {
-        playerManager.currentItem != nil && !playerManager.isLive && !queue.isEmpty
+        playerManager.currentItem != nil && !playerManager.isLive && nextEdition != nil
     }
 
     private var playPauseSystemName: String {

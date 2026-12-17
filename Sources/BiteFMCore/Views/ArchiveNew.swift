@@ -181,6 +181,7 @@ struct ArchiveNew: View {
                 }
             }
         }
+        .environment(\.offersContinuousPlayback, true)
         .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
         .modifier(PhoneTabTitle(enabled: showsLiveCard, title: visibleDayTitle ?? "Aktuell"))
         .toolbar {

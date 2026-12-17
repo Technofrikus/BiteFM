@@ -31,7 +31,8 @@ func makeBroadcastRow(
     metaLineSizeSuffix: String? = nil,
     showTimeInDateLine: Bool = true,
     showDownloadSpeed: Bool = false,
-    favoritePlayed: FavoritePlayedState
+    favoritePlayed: FavoritePlayedState,
+    playAction: (() -> Void)? = nil
 ) -> BroadcastRow {
     BroadcastRow(
         item: item,
@@ -41,7 +42,8 @@ func makeBroadcastRow(
         metaLineSizeSuffix: metaLineSizeSuffix,
         showTimeInDateLine: showTimeInDateLine,
         showDownloadSpeed: showDownloadSpeed,
-        favoritePlayed: favoritePlayed
+        favoritePlayed: favoritePlayed,
+        playAction: playAction
     )
 }
 
@@ -61,6 +63,8 @@ struct BroadcastRow: View {
     /// Narrow snapshot of the favorite/played state this row needs. Replaces observing the
     /// whole `APIClient` (which re-rendered every row on the 60 s `liveMetadata` poll).
     let favoritePlayed: FavoritePlayedState
+    /// Ersetzt das normale Abspielen beim Tippen (z. B. in „Als Nächstes“: aus der Warteschlange bzw. ab hier endlos).
+    var playAction: (() -> Void)? = nil
 
     @EnvironmentObject private var activePlayback: ActivePlaybackStore
     #if os(iOS)
@@ -75,6 +79,7 @@ struct BroadcastRow: View {
     /// Ob die Ausgabe in der Warteschlange steht — per `onReceive` gespiegelt, damit nur betroffene Zeilen neu rendern.
     @State private var isQueued: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.offersContinuousPlayback) private var offersContinuousPlayback
     @EnvironmentObject private var nowPlayingDetail: NowPlayingDetailStore
 
     init(
@@ -85,7 +90,8 @@ struct BroadcastRow: View {
         metaLineSizeSuffix: String? = nil,
         showTimeInDateLine: Bool = true,
         showDownloadSpeed: Bool = false,
-        favoritePlayed: FavoritePlayedState
+        favoritePlayed: FavoritePlayedState,
+        playAction: (() -> Void)? = nil
     ) {
         self.item = item
         self.showShowTitle = showShowTitle
@@ -95,6 +101,7 @@ struct BroadcastRow: View {
         self.showTimeInDateLine = showTimeInDateLine
         self.showDownloadSpeed = showDownloadSpeed
         self.favoritePlayed = favoritePlayed
+        self.playAction = playAction
         _isQueued = State(wrappedValue: PlaybackQueueStore.shared.queuedTerminIDs.contains(item.terminID))
         #if os(iOS)
         // Seed the local snapshot from the manager's current value so the row shows correct
@@ -176,6 +183,9 @@ struct BroadcastRow: View {
         .contextMenu {
             if activePlayback.activeTerminID != item.id {
                 PlaybackQueueMenuItems(item: item, isQueued: isQueued)
+                if offersContinuousPlayback {
+                    ContinuousPlaybackMenuItem(item: item)
+                }
             }
         }
         #if os(iOS)
@@ -459,8 +469,16 @@ struct BroadcastRow: View {
         }
     }
 
+    private func startPlayback() {
+        if let playAction {
+            playAction()
+        } else {
+            AudioPlayerManager.shared.play(item: item)
+        }
+    }
+
     private func playAndRevealIfNeeded() {
-        AudioPlayerManager.shared.play(item: item)
+        startPlayback()
         if nowPlayingDetail.isPresented {
             nowPlayingDetail.present(item)
         }
@@ -476,7 +494,7 @@ struct BroadcastRow: View {
                 switch snap.status {
                 case .downloaded:
                     Button {
-                        AudioPlayerManager.shared.play(item: item)
+                        startPlayback()
                     } label: {
                         Image(systemName: "play.circle.fill")
                             .font(.body)

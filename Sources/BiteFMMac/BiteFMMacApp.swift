@@ -84,10 +84,10 @@ struct BiteFMMacApp: App {
                 Divider()
 
                 Button("Nächste Ausgabe") {
-                    AudioPlayerManager.shared.playNextFromQueue()
+                    AudioPlayerManager.shared.playNextUpcoming()
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .disabled(AudioPlayerManager.shared.isLive || PlaybackQueueStore.shared.isEmpty)
+                .disabled(AudioPlayerManager.shared.isLive || !AudioPlayerManager.shared.hasUpcomingEdition)
             }
         }
     }

@@ -411,7 +411,7 @@ private struct BroadcastDetailPlaylistSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Playlist")
+            Text("Titelliste")
                 .font(.headline)
 
             VStack(spacing: 0) {

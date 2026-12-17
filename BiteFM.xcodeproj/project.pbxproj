@@ -50,6 +50,7 @@
 		E91FC7EF19577F87125471D1 /* BiteFMWatchWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A75E19E97EC849C53CB33417 /* BiteFMWatchWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		EC3468CC1A2A4F990A9172F4 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D99DAF98B8BCB4EA58C8F4C /* RemoteView.swift */; };
 		ED7EB4B3E57BB5D0BF6D66AD /* BiteFMCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4DC56BC922F1C764C1F047A2 /* BiteFMCore */; };
+		FA2EF83C24F30A697FBCC63E /* ContinuousPlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED40CA9671C1AEC89A69A00 /* ContinuousPlaybackTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -129,6 +130,7 @@
 		807428E259758E41242DBF2A /* DownloadPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadPreferencesTests.swift; sourceTree = "<group>"; };
 		881ECA12437F86EC4A737047 /* AppRestorationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRestorationStoreTests.swift; sourceTree = "<group>"; };
 		8D51B610A48D017566309848 /* BiteFMWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiteFMWatchApp.swift; sourceTree = "<group>"; };
+		9ED40CA9671C1AEC89A69A00 /* ContinuousPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinuousPlaybackTests.swift; sourceTree = "<group>"; };
 		A483538F2E6698D5BA7D4314 /* MacPlaybackGlobalHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlaybackGlobalHotkey.swift; sourceTree = "<group>"; };
 		A67D519BC251557F597743C0 /* WatchRemoteServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRemoteServer.swift; sourceTree = "<group>"; };
 		A75E19E97EC849C53CB33417 /* BiteFMWatchWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BiteFMWatchWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -227,6 +229,7 @@
 				0CD9D2417277891487077C2D /* BroadcastDetailLRUCacheTests.swift */,
 				CBD60CE03C82DFE778492395 /* BroadcastDetailTrackMatchTests.swift */,
 				AD912B8E3F7AD1CC548BD8AA /* ChangeFavoriteResponseTests.swift */,
+				9ED40CA9671C1AEC89A69A00 /* ContinuousPlaybackTests.swift */,
 				807428E259758E41242DBF2A /* DownloadPreferencesTests.swift */,
 				3B12B3016F0C29EA4A3C848E /* DownloadQueueCoordinatorTests.swift */,
 				2C7DF603677A94103378198C /* DownloadsVerificationMatrix.md */,
@@ -520,6 +523,7 @@
 				A8EE734D40CCD9A067E04481 /* BroadcastDetailLRUCacheTests.swift in Sources */,
 				93D106F7122F0E0619EF7590 /* BroadcastDetailTrackMatchTests.swift in Sources */,
 				440513F9271821872B63953E /* ChangeFavoriteResponseTests.swift in Sources */,
+				FA2EF83C24F30A697FBCC63E /* ContinuousPlaybackTests.swift in Sources */,
 				1226CAEE5A7A9D5B10D7D658 /* DownloadPreferencesTests.swift in Sources */,
 				D3EC7B6F53A2F808C01AAFAB /* DownloadQueueCoordinatorTests.swift in Sources */,
 				372C81403F93F8DA87D0D044 /* FavoriteStateLogicTests.swift in Sources */,
@@ -738,7 +742,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -884,7 +888,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -69,268 +69,63 @@ struct PlaybackQueueDetailMenuButton: View {
     }
 }
 
-// MARK: - Liste
+// MARK: - Navigation zur Seite „Als Nächstes“
 
-/// Bearbeitbare Liste der kommenden Ausgaben. Tippen spielt ab (und entfernt aus der Warteschlange).
-struct PlaybackQueueList: View {
-    @ObservedObject private var queue = PlaybackQueueStore.shared
-    var onPlay: (() -> Void)? = nil
+extension Notification.Name {
+    /// Bittet die Root-Ansicht, die Seite „Als Nächstes“ zu zeigen (iPhone: Tab, Mac/iPad: Seitenleiste).
+    static let bitefmShowUpNext = Notification.Name("BiteFM.showUpNext")
+}
 
-    var body: some View {
-        List {
-            #if os(iOS)
-            PlaybackQueueAutoDownloadSection()
-            #endif
-            ForEach(queue.items) { item in
-                row(item)
-            }
-            .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
-            .onDelete { queue.remove(atOffsets: $0) }
-        }
-        .overlay {
-            if queue.isEmpty {
-                ContentUnavailableView(
-                    "Warteschlange leer",
-                    systemImage: "text.line.last.and.arrowtriangle.forward",
-                    description: Text("Über das Kontextmenü einer Ausgabe hinzufügen.")
-                )
-            }
-        }
-    }
-
-    private func row(_ item: ArchiveItem) -> some View {
-        HStack(spacing: 8) {
-            Button {
-                AudioPlayerManager.shared.playFromQueue(item)
-                onPlay?()
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.sendungTitel.bitefm_sanitizedDisplayLine)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text("\(item.datumDe) · \(item.subtitle)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Spielt diese Ausgabe sofort ab. Die laufende Ausgabe kommt an den Anfang der Warteschlange.")
-
-            #if os(iOS)
-            PlaybackQueueDownloadBadge(terminID: item.terminID)
-            #endif
-
-            #if os(macOS)
-            // Auf dem Mac gibt es kein Wischen zum Löschen.
-            Button {
-                queue.remove(item)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Aus Warteschlange entfernen")
-            .help("Aus Warteschlange entfernen")
-            #endif
-        }
+enum UpNextNavigation {
+    @MainActor
+    static func show() {
+        NotificationCenter.default.post(name: .bitefmShowUpNext, object: nil)
     }
 }
 
-#if os(iOS)
-/// Schalter oben in der Liste: eingereihte Ausgaben automatisch herunterladen.
-private struct PlaybackQueueAutoDownloadSection: View {
-    @ObservedObject private var preferences = DownloadPreferences.shared
-    @ObservedObject private var downloadManager = IOSDownloadManager.shared
+// MARK: - Endlos-Wiedergabe im Kontextmenü
 
-    var body: some View {
-        Section {
-            Toggle(isOn: $preferences.autoDownloadQueue) {
-                Label("Automatisch herunterladen", systemImage: "arrow.down.circle")
-            }
-        } footer: {
-            if preferences.autoDownloadQueue, let hint = downloadManager.networkWaitHint {
-                Text(hint)
-            }
-        }
+private struct OffersContinuousPlaybackKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Ob Zeilen „Ab hier endlos abspielen“ anbieten — nur in Listen aus „Neu im Archiv“ sinnvoll.
+    var offersContinuousPlayback: Bool {
+        get { self[OffersContinuousPlaybackKey.self] }
+        set { self[OffersContinuousPlaybackKey.self] = newValue }
     }
 }
 
-/// Dezenter Download-Status rechts in der Zeile; ohne Download bleibt die Stelle leer.
-private struct PlaybackQueueDownloadBadge: View {
-    let terminID: Int
-    @State private var snap = EpisodeDownloadUISnapshot(status: .queued, progress: 0, exists: false)
+struct ContinuousPlaybackMenuItem: View {
+    let item: ArchiveItem
 
     var body: some View {
-        Group {
-            if snap.exists {
-                switch snap.status {
-                case .downloaded:
-                    Image(systemName: "arrow.down.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Heruntergeladen")
-                case .downloading:
-                    Text("\(Int(snap.progress * 100)) %")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Wird geladen, \(Int(snap.progress * 100)) Prozent")
-                case .queued, .preparing, .awaitingBudgetDecision:
-                    Image(systemName: "arrow.down.circle")
-                        .foregroundStyle(.tertiary)
-                        .accessibilityLabel("Download wartet")
-                case .failed:
-                    Image(systemName: "exclamationmark.circle")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("Download fehlgeschlagen")
-                }
-            }
-        }
-        .onReceive(IOSDownloadManager.shared.publisher(for: terminID)) { snap = $0 }
-    }
-}
-#endif
-
-/// Kopfzeile mit Titel und „Leeren“ — im Mac/iPad-Popover.
-private struct PlaybackQueuePopoverContent: View {
-    @ObservedObject private var queue = PlaybackQueueStore.shared
-    let close: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Als Nächstes")
-                    .font(.headline)
-                Spacer()
-                Button(role: .destructive) {
-                    queue.clear()
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .disabled(queue.isEmpty)
-                .accessibilityLabel("Warteschlange leeren")
-                .help("Warteschlange leeren")
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            Divider()
-            PlaybackQueueList(onPlay: close)
-        }
-        .frame(width: 340, height: 360)
-    }
-}
-
-/// iPhone: Sheet mit Bearbeiten-Modus.
-struct PlaybackQueueSheet: View {
-    @ObservedObject private var queue = PlaybackQueueStore.shared
-    @Environment(\.dismiss) private var dismiss
-    #if os(iOS)
-    @State private var editMode: EditMode = .inactive
-    #endif
-
-    var body: some View {
-        NavigationStack {
-            PlaybackQueueList(onPlay: { dismiss() })
-                .navigationTitle("Als Nächstes")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                .environment(\.editMode, $editMode)
-                .onChange(of: queue.isEmpty) { _, isEmpty in
-                    if isEmpty { editMode = .inactive }
-                }
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .destructive) {
-                            queue.clear()
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .disabled(queue.isEmpty)
-                        .accessibilityLabel("Warteschlange leeren")
-                    }
-                    #if os(iOS)
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            withAnimation {
-                                editMode = editMode.isEditing ? .inactive : .active
-                            }
-                        } label: {
-                            Image(systemName: editMode.isEditing ? "pencil.circle.fill" : "pencil")
-                        }
-                        .disabled(queue.isEmpty)
-                        .accessibilityLabel(editMode.isEditing ? "Bearbeiten beenden" : "Bearbeiten")
-                    }
-                    #endif
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "checkmark")
-                        }
-                        .accessibilityLabel("Fertig")
-                    }
-                }
-        }
-    }
-}
-
-// MARK: - Mini-Player (iPhone)
-
-/// Unauffälliger Hinweis links vom Play/Pause-Button; nur sichtbar, wenn etwas eingereiht ist.
-struct PlaybackQueueMiniButton: View {
-    @ObservedObject private var queue = PlaybackQueueStore.shared
-    @State private var isSheetPresented = false
-
-    var body: some View {
-        if !queue.isEmpty || isSheetPresented {
-            Button {
-                isSheetPresented = true
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .overlay(alignment: .topTrailing) {
-                        Text("\(queue.items.count)")
-                            .font(.system(size: 9, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .offset(x: 8, y: -6)
-                    }
-                    .frame(width: 32, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Warteschlange, \(queue.items.count) Ausgaben")
-            .sheet(isPresented: $isSheetPresented) {
-                PlaybackQueueSheet()
-                    .presentationDetents([.medium, .large])
-            }
+        Button {
+            AudioPlayerManager.shared.playContinuous(startingAt: item)
+        } label: {
+            Label("Ab hier endlos abspielen", systemImage: "infinity")
         }
     }
 }
 
 // MARK: - Player-Leiste (Mac/iPad)
 
-/// `list.bullet` mit Zähler; nur sichtbar, wenn die Warteschlange nicht leer ist. Öffnet ein Popover.
+/// Öffnet „Als Nächstes“ in der Seitenleiste. Sichtbar, wenn etwas eingereiht oder die Endlos-Wiedergabe an ist.
 struct PlaybackQueueBarButton: View {
     @ObservedObject private var queue = PlaybackQueueStore.shared
-    @State private var isPresented = false
+    @ObservedObject private var continuous = ContinuousPlaybackStore.shared
 
     var body: some View {
-        if !queue.isEmpty || isPresented {
+        if !queue.isEmpty || continuous.isEnabled {
             Button {
-                isPresented.toggle()
+                UpNextNavigation.show()
             } label: {
-                Image(systemName: "list.bullet")
+                Image(systemName: queue.isEmpty ? "infinity" : "list.bullet")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isPresented ? Color.white : Color.accentColor)
+                    .foregroundStyle(Color.accentColor)
                     .frame(width: 28, height: 28)
-                    .background(isPresented ? Color.accentColor : Color.clear)
-                    .clipShape(Circle())
+                    .contentShape(Circle())
                     .overlay(alignment: .topTrailing) {
                         if !queue.isEmpty {
                             Text("\(queue.items.count)")
@@ -345,41 +140,40 @@ struct PlaybackQueueBarButton: View {
                     }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Warteschlange, \(queue.items.count) Ausgaben")
-            .help("Als Nächstes")
-            .popover(isPresented: $isPresented, arrowEdge: .top) {
-                PlaybackQueuePopoverContent(close: { isPresented = false })
-            }
+            .accessibilityLabel(queue.isEmpty ? "Playlist, Endlos-Wiedergabe" : "Playlist, \(queue.items.count) Ausgaben")
+            .help("Playlist")
         }
     }
 }
 
 // MARK: - „Danach: …“ (Wiedergabe-Sheet)
 
-/// Dezente Zeile über den Bedienelementen im Wiedergabe-Sheet. Tippen öffnet die Liste.
+/// Dezente Zeile über den Bedienelementen im Wiedergabe-Sheet. Tippen öffnet „Als Nächstes“.
 struct PlaybackQueueUpNextRow: View {
     @ObservedObject private var queue = PlaybackQueueStore.shared
-    @State private var isSheetPresented = false
+    @ObservedObject private var continuous = ContinuousPlaybackStore.shared
 
     var body: some View {
-        if let next = queue.nextItem {
+        let queued = queue.nextItem
+        if let next = queued ?? continuous.nextItem {
+            let isAuto = queued == nil
             Button {
-                isSheetPresented = true
+                UpNextNavigation.show()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                    Image(systemName: isAuto ? "infinity" : "text.line.first.and.arrowtriangle.forward")
                         .foregroundStyle(Color.accentColor)
                     Text("Danach: ")
                         .foregroundStyle(.secondary)
                     + Text(next.sendungTitel.bitefm_sanitizedDisplayLine)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 4)
-                    if queue.items.count > 1 {
+                    if !isAuto, queue.items.count > 1 {
                         Text("+\(queue.items.count - 1)")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
-                    Image(systemName: "chevron.up")
+                    Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -388,11 +182,10 @@ struct PlaybackQueueUpNextRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Als Nächstes: \(next.sendungTitel), \(queue.items.count) in der Warteschlange")
-            .sheet(isPresented: $isSheetPresented) {
-                PlaybackQueueSheet()
-                    .presentationDetents([.medium, .large])
-            }
+            .accessibilityLabel(isAuto
+                ? "Danach automatisch: \(next.sendungTitel)"
+                : "Als Nächstes: \(next.sendungTitel), \(queue.items.count) in der Warteschlange")
+            .accessibilityHint("Öffnet die Playlist.")
         }
     }
 }

@@ -62,8 +62,6 @@ struct MiniPlayerBarView: View {
             .accessibilityLabel("Wiedergabe öffnen")
             .accessibilityHint("Zeigt die aktuelle Wiedergabe mit Details und Steuerung.")
 
-            PlaybackQueueMiniButton()
-
             Button(action: {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true

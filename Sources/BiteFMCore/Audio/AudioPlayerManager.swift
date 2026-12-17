@@ -970,13 +970,34 @@ public class AudioPlayerManager: NSObject, ObservableObject {
                 return
             }
         }
-        playNextFromQueue()
+        playNextUpcoming()
     }
 
-    /// Ob ⏭ etwas bewirken kann (Titelsprung oder nächste Ausgabe aus der Warteschlange).
+    /// Ob ⏭ etwas bewirken kann (Titelsprung, Warteschlange oder Endlos-Wiedergabe).
     public var canSkipNext: Bool {
         guard !isLive, currentItem != nil else { return false }
-        return currentPlaylist != nil || !PlaybackQueueStore.shared.isEmpty
+        return currentPlaylist != nil || hasUpcomingEdition
+    }
+
+    /// Ob nach der laufenden Ausgabe noch eine weitere kommt (Warteschlange oder Endlos-Wiedergabe).
+    public var hasUpcomingEdition: Bool {
+        !PlaybackQueueStore.shared.isEmpty || ContinuousPlaybackStore.shared.nextItem != nil
+    }
+
+    /// Startet die Endlos-Wiedergabe bei `item` (schaltet sie dabei ein). Danach geht es in Endlos-Reihenfolge weiter.
+    /// War die laufende Ausgabe selbst aus der Endlos-Wiedergabe, wird sie nicht in die Warteschlange zurückgelegt —
+    /// sonst käme sie nach dem Sprung gleich wieder.
+    public func playContinuous(startingAt item: ArchiveItem) {
+        let continuous = ContinuousPlaybackStore.shared
+        let currentIsContinuous = currentItem != nil && currentItem?.terminID == continuous.anchor?.terminID
+        continuous.setEnabled(true)
+        continuous.markStarted(item)
+        if currentIsContinuous || isLive {
+            PlaybackQueueStore.shared.remove(item)
+            play(item: item)
+        } else {
+            playKeepingInterrupted(item)
+        }
     }
 
     /// Startet eine Ausgabe direkt aus der Warteschlange (nicht unbedingt die erste). Die gerade laufende
@@ -1004,10 +1025,21 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         play(item: item)
     }
 
-    /// Startet die nächste Ausgabe aus der Warteschlange. Gibt `false` zurück, wenn sie leer ist.
+    /// Startet die nächste Ausgabe: zuerst aus der Warteschlange, sonst aus der Endlos-Wiedergabe.
+    /// Gibt `false` zurück, wenn nichts mehr ansteht.
     @discardableResult
-    public func playNextFromQueue() -> Bool {
-        guard !isLive, let next = PlaybackQueueStore.shared.popNext() else { return false }
+    public func playNextUpcoming() -> Bool {
+        guard !isLive else { return false }
+        let next: ArchiveItem
+        if let queued = PlaybackQueueStore.shared.popNext() {
+            next = queued
+        } else {
+            let continuous = ContinuousPlaybackStore.shared
+            continuous.recompute()
+            guard let auto = continuous.nextItem else { return false }
+            continuous.markStarted(auto)
+            next = auto
+        }
         #if os(iOS)
         // Sofort als Siri-Vorschlag melden, auch falls der Start scheitert (z. B. offline im Hintergrund).
         // Sobald die Wiedergabe tatsächlich läuft, ersetzt die „fortsetzbar“-Donation (gleicher Identifier) diese.
@@ -1120,7 +1152,7 @@ public class AudioPlayerManager: NSObject, ObservableObject {
             return true
         }
 
-        return playNextFromQueue()
+        return playNextUpcoming()
     }
 
     private var lastSourceIsLive: Bool {
@@ -1396,9 +1428,9 @@ public class AudioPlayerManager: NSObject, ObservableObject {
             // Fertig gehörte Ausgabe soll iOS nicht mehr als „Fortsetzen“-Vorschlag anbieten.
             self.invalidateNowPlayingIntent(terminID: item.terminID)
             #endif
-            // Warteschlange: nächste Ausgabe direkt starten, bevor der Netzwerk-Call unten wartet.
-            // `playNextFromQueue()` meldet sie auch als Siri-Vorschlag.
-            if !self.playNextFromQueue() {
+            // Warteschlange bzw. Endlos-Wiedergabe: nächste Ausgabe direkt starten, bevor der Netzwerk-Call unten wartet.
+            // `playNextUpcoming()` meldet sie auch als Siri-Vorschlag.
+            if !self.playNextUpcoming() {
                 #if os(iOS)
                 // Ohne Warteschlange die nächste ungehörte Ausgabe derselben Sendung vorschlagen (wie bei Podcasts).
                 if let next = self.nextUnplayedEpisode(after: item) {
