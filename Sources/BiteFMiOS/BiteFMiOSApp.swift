@@ -37,12 +37,27 @@ struct BiteFMiOSApp: App {
             BiteFMBootstrap.configureServices(modelContainer: container)
             // Früh aktivieren: Die Watch kann die App im Hintergrund wecken, ohne dass eine View erscheint.
             WatchRemoteServer.shared.activate()
+            Self.configureTabBarBadgeAppearance()
             self.container = container
             LogManager.shared.log("ModelContainer initialized (iOS)", type: .info)
         } catch {
             LogManager.shared.log("CRITICAL ERROR: Could not initialize ModelContainer: \(error)", type: .error)
             fatalError("Could not initialize ModelContainer")
         }
+    }
+
+    /// Das Zähler-Badge am Tab „Playlist“ ist nur ein Hinweis, kein Alarm: weiß statt Systemrot.
+    private static func configureTabBarBadgeAppearance() {
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        for itemAppearance in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+            for state in [itemAppearance.normal, itemAppearance.selected] {
+                state.badgeBackgroundColor = .white
+                state.badgeTextAttributes = [.foregroundColor: UIColor.black]
+            }
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
     }
 
     var body: some Scene {

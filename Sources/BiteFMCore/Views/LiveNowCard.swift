@@ -8,10 +8,19 @@ import SwiftUI
 struct LiveNowCard: View {
     @EnvironmentObject private var liveMetadataStore: LiveMetadataStore
     @EnvironmentObject private var playerManager: AudioPlayerManager
-    @AppStorage(LiveStreamPreference.storageKey) private var stream: StreamType = .web
+    @AppStorage(LiveStreamPreference.storageKey) private var selectedStream: StreamType = .web
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let artworkSide: CGFloat = 44
+
+    /// Läuft gerade ein Live-Stream, zeigt die Zeile diesen – nicht die bloß in der `LiveView`
+    /// gewählte (aber nicht gestartete) Stream-Art. Sonst gilt die gemerkte Auswahl.
+    private var stream: StreamType {
+        if playerManager.isLive, let current = playerManager.currentStreamType {
+            return current
+        }
+        return selectedStream
+    }
 
     private var isPlayingThisStream: Bool { playerManager.isPlayingLive(stream) }
 

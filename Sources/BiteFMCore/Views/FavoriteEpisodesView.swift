@@ -105,8 +105,10 @@ struct FavoriteEpisodesView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                if horizontalSizeClass == .compact {
+            if horizontalSizeClass == .compact {
+                // Nicht `.principal`: dort würde das Menü den Titel „Favoriten: Ausgaben“ verdecken
+                // (wie bei „Favoriten: Tracks“ soll oben stehen, wo man ist).
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Picker("Sortierung", selection: $sortMode) {
                             ForEach(SortMode.allCases, id: \.self) { mode in
@@ -115,8 +117,12 @@ struct FavoriteEpisodesView: View {
                         }
                     } label: {
                         Label("Sortierung: \(sortMode.rawValue)", systemImage: "arrow.up.arrow.down.circle")
+                            .labelStyle(.iconOnly)
                     }
-                } else {
+                    .accessibilityLabel("Sortierung: \(sortMode.rawValue)")
+                }
+            } else {
+                ToolbarItem(placement: .principal) {
                     Picker("Sortierung", selection: $sortMode) {
                         ForEach(SortMode.allCases, id: \.self) { mode in
                             Text(mode.rawValue).tag(mode)

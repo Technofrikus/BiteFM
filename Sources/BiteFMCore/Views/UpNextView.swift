@@ -48,7 +48,7 @@ struct UpNextView: View {
         return { Task { await apiClient.toggleFavoriteBroadcast(slug: item.sendungSlug, displayTitle: item.sendungTitel) } }
     }
 
-    // MARK: - Läuft gerade
+    // MARK: - Läuft gerade / Zuletzt gehört
 
     @ViewBuilder
     private var nowPlayingSection: some View {
@@ -58,6 +58,19 @@ struct UpNextView: View {
                     item: current,
                     onFavoriteTap: favoriteAction(for: current),
                     favoritePlayed: favoritePlayed
+                )
+                .moveDisabled(true)
+                .deleteDisabled(true)
+            }
+        } else if playerManager.isLive, let interrupted = playerManager.interruptedArchiveItem {
+            // Für den Live-Stream unterbrochene Ausgabe: bleibt erreichbar und setzt beim Antippen
+            // an der gespeicherten Stelle fort.
+            Section("Zuletzt gehört") {
+                makeBroadcastRow(
+                    item: interrupted,
+                    onFavoriteTap: favoriteAction(for: interrupted),
+                    favoritePlayed: favoritePlayed,
+                    playAction: { playerManager.play(item: interrupted) }
                 )
                 .moveDisabled(true)
                 .deleteDisabled(true)

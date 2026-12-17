@@ -19,6 +19,7 @@ struct LiveView: View {
     @EnvironmentObject private var playerManager: AudioPlayerManager
     @EnvironmentObject private var nowPlayingDetail: NowPlayingDetailStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.displayScale) private var displayScale
     /// Geteilt mit der Live-Zeile in „Aktuell“, damit Zeile und Vollansicht denselben Stream meinen.
     @AppStorage(LiveStreamPreference.storageKey) private var selectedStream: StreamType = .web
 
@@ -51,6 +52,39 @@ struct LiveView: View {
 
     private var artworkSide: CGFloat { isCompact ? 150 : 250 }
 
+    /// Der gerade abgespielte Stream bekommt ein Lautsprecher-Symbol, damit man ihn ohne
+    /// Durchklicken findet. Segmente zeigen nur Text *oder* ein Bild (eingebettete Symbole in `Text`
+    /// werden verworfen), deshalb wird Symbol + Name als Vorlagenbild gerendert; als Template nimmt
+    /// es die Textfarbe des Segments an.
+    @ViewBuilder
+    private func segmentLabel(for stream: StreamType) -> some View {
+        if playerManager.isPlayingLive(stream), let image = Self.playingSegmentImage(stream.displayName, scale: displayScale) {
+            image.accessibilityLabel("\(stream.displayName), läuft")
+        } else {
+            Text(stream.displayName)
+        }
+    }
+
+    private static func playingSegmentImage(_ title: String, scale: CGFloat) -> Image? {
+        let content = HStack(spacing: 5) {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .semibold))
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+        }
+        .foregroundStyle(.black)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = scale
+        #if os(iOS)
+        guard let ui = renderer.uiImage else { return nil }
+        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
+        #else
+        guard let ns = renderer.nsImage else { return nil }
+        ns.isTemplate = true
+        return Image(nsImage: ns)
+        #endif
+    }
+
     var body: some View {
         let now = LiveNow(liveMetadataStore.liveMetadata, stream: stream)
         let content = ScrollView {
@@ -67,7 +101,7 @@ struct LiveView: View {
 
                 Picker("Stream", selection: streamSelection) {
                     ForEach(StreamType.allCases) { stream in
-                        Text(stream.displayName).tag(stream)
+                        segmentLabel(for: stream).tag(stream)
                     }
                 }
                 .pickerStyle(.segmented)

@@ -56,6 +56,10 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         didSet { ActivePlaybackStore.shared.notifyActiveStateChanged() }
     }
     @Published public var currentStreamType: StreamType?
+    /// Archiv-Ausgabe, die durch das Starten des Live-Streams unterbrochen wurde (noch nicht zu Ende gehört).
+    /// „Playlist“ zeigt sie während Live unter „Zuletzt gehört“, damit man sie fortsetzen kann.
+    /// Wird geleert, sobald wieder eine Ausgabe startet.
+    @Published public private(set) var interruptedArchiveItem: ArchiveItem?
     /// Shown in alerts (e.g. Live offline, playback failure); cleared when starting new playback or by the UI.
     @Published public var userFacingPlaybackError: String?
 
@@ -609,6 +613,7 @@ public class AudioPlayerManager: NSObject, ObservableObject {
 
         // Eine gestartete Ausgabe ist nicht mehr „als Nächstes“ dran.
         PlaybackQueueStore.shared.remove(terminID: item.terminID)
+        interruptedArchiveItem = nil
 
         isLive = false
         currentStreamType = nil
@@ -961,6 +966,21 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         }
     }
 
+    /// Spielt `item` ab der Stelle `position` (z. B. Tipp auf einen Titel in der Detailansicht).
+    /// Läuft die Ausgabe schon im Player, wird nur gesprungen und – falls pausiert – fortgesetzt.
+    /// Sonst (andere Ausgabe, Live, nur wiederhergestellter Schnappschuss ohne Player) wird sie neu gestartet.
+    public func play(item: ArchiveItem, playlist: [PlaylistItem]?, from position: Double) {
+        if !isLive, currentItem?.id == item.id, player != nil, !isRestoredPlaceholder {
+            seek(to: position)
+            if !isPlaying {
+                userFacingPlaybackError = nil
+                startPlayback()
+            }
+            return
+        }
+        play(item: item, playlist: playlist, initialPosition: position)
+    }
+
     /// Springt zum nächsten Titel der Ausgabe; gibt es keinen mehr, zur nächsten Ausgabe der Warteschlange.
     public func skipNext() {
         if let player = player, let playlist = currentPlaylist {
@@ -1076,6 +1096,17 @@ public class AudioPlayerManager: NSObject, ObservableObject {
         #endif
         userFacingPlaybackError = nil
         clearPreparingPlayback()
+        if !isLive, let current = currentItem {
+            // Position sichern, bevor `currentItem` geleert wird – sonst setzt „Zuletzt gehört“ zu früh an.
+            savePlaybackPosition()
+            let dur: Double = {
+                if duration > 0 { return duration }
+                if let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 { return d }
+                return 0
+            }()
+            interruptedArchiveItem = PlaybackQueueStore.shouldRequeueInterrupted(currentTime: currentTime, duration: dur)
+                ? current : nil
+        }
         isLive = true
         currentItem = nil
         currentPlaylist = nil

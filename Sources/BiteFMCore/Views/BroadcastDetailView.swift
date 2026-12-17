@@ -525,11 +525,7 @@ private struct BroadcastPlaylistSongRow: View {
     }
     
     private func playFromSong() {
-        if playerManager.currentItem?.id == archiveItem.id {
-            playerManager.seek(to: Double(song.time))
-        } else {
-            playerManager.play(item: archiveItem, playlist: playlist, initialPosition: Double(song.time))
-        }
+        playerManager.play(item: archiveItem, playlist: playlist, from: Double(song.time))
     }
 
     private func copySongToPasteboard(artist: String, title: String) {
