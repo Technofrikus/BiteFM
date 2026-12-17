@@ -291,12 +291,14 @@ private struct LoggedInRootView: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
         /// Nur für das Badge am Tab „Als Nächstes“; ändert sich selten.
         @ObservedObject private var queue = PlaybackQueueStore.shared
+        /// Auf der Live-Seite wäre die Leiste bei laufendem Live nur eine Kopie der Seite.
+        @ObservedObject private var livePage = LivePageVisibility.shared
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
         @Binding var archivePath: [AppRestorationState.DeepRoute]
 
         var body: some View {
-            let miniActive = playerManager.currentItem != nil || playerManager.isLive
+            let miniActive = MiniPlayerBarView.isShown(player: playerManager, livePageVisible: livePage.isVisible)
             TabView(selection: $selectedTab) {
                 Tab("Aktuell", systemImage: "clock", value: MainTab.archiveNew) {
                     NavigationStack {
@@ -348,6 +350,8 @@ private struct LoggedInRootView: View {
         @EnvironmentObject private var playerManager: AudioPlayerManager
         /// Nur für das Badge am Tab „Als Nächstes“; ändert sich selten.
         @ObservedObject private var queue = PlaybackQueueStore.shared
+        /// Auf der Live-Seite wäre die Leiste bei laufendem Live nur eine Kopie der Seite.
+        @ObservedObject private var livePage = LivePageVisibility.shared
         @Binding var selectedTab: MainTab
         @Binding var isNowPlayingExpanded: Bool
         @Binding var archivePath: [AppRestorationState.DeepRoute]
@@ -384,11 +388,12 @@ private struct LoggedInRootView: View {
                 .tag(MainTab.upNext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if playerManager.currentItem != nil || playerManager.isLive {
+                if MiniPlayerBarView.isShown(player: playerManager, livePageVisible: livePage.isVisible) {
                     MiniPlayerBarView(
                         onExpand: { expandNowPlaying() },
                         chrome: .safeAreaInsetRow
                     )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }

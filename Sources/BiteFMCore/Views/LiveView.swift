@@ -1,71 +1,71 @@
 import SwiftUI
 
+/// Die eine Live-Ansicht: Cover, laufender Titel, Stream-Wahl, „Zuletzt gespielt“.
+///
+/// - `.page`: eigene Seite (Seitenleiste „Live“, Ziel der Live-Zeile in „Aktuell“) mit eigenem
+///   Start/Stopp-Knopf. Die Stream-Wahl merkt sich nur den Stream.
+/// - `.nowPlaying`: Inhalt des aufgeklappten Players bei laufendem Live-Stream. Start/Stopp
+///   kommt aus der Steuerleiste darunter, die Stream-Wahl wechselt den laufenden Stream sofort.
 struct LiveView: View {
-    private let enablePolling: Bool
-    private let showsMetadataUI: Bool
-    private let showsArtwork: Bool
-    @EnvironmentObject private var apiClient: APIClient
+    enum Presentation {
+        case page
+        case nowPlaying
+    }
+
+    private let presentation: Presentation
+    private let scrollAtTop: Binding<Bool>?
+
     @EnvironmentObject private var liveMetadataStore: LiveMetadataStore
     @EnvironmentObject private var playerManager: AudioPlayerManager
     @EnvironmentObject private var nowPlayingDetail: NowPlayingDetailStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    /// Geteilt mit der Live-Karte in „Aktuell“, damit Karte und Vollansicht denselben Stream meinen.
+    /// Geteilt mit der Live-Zeile in „Aktuell“, damit Zeile und Vollansicht denselben Stream meinen.
     @AppStorage(LiveStreamPreference.storageKey) private var selectedStream: StreamType = .web
 
-    init(enablePolling: Bool = true, showsMetadataUI: Bool = true, showsArtwork: Bool = true) {
-        self.enablePolling = enablePolling
-        self.showsMetadataUI = showsMetadataUI
-        self.showsArtwork = showsArtwork
+    init(presentation: Presentation = .page, scrollAtTop: Binding<Bool>? = nil) {
+        self.presentation = presentation
+        self.scrollAtTop = scrollAtTop
     }
 
-    private var artworkSide: CGFloat {
-        horizontalSizeClass == .compact ? 150 : 250
+    private var isCompact: Bool { horizontalSizeClass == .compact }
+
+    /// Im Player gilt der laufende Stream, sonst die gemerkte Auswahl.
+    private var stream: StreamType {
+        if presentation == .nowPlaying, let current = playerManager.currentStreamType {
+            return current
+        }
+        return selectedStream
     }
+
+    private var streamSelection: Binding<StreamType> {
+        Binding(
+            get: { stream },
+            set: { newValue in
+                selectedStream = newValue
+                if presentation == .nowPlaying, playerManager.currentStreamType != newValue {
+                    Task { await playerManager.playLive(streamType: newValue) }
+                }
+            }
+        )
+    }
+
+    private var artworkSide: CGFloat { isCompact ? 150 : 250 }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: horizontalSizeClass == .compact ? 10 : 24) {
-                if showsMetadataUI {
-                    VStack(spacing: horizontalSizeClass == .compact ? 8 : 16) {
-                        if showsArtwork {
-                            currentArtwork
-                        }
+        let now = LiveNow(liveMetadataStore.liveMetadata, stream: stream)
+        let content = ScrollView {
+            VStack(spacing: isCompact ? 10 : 24) {
+                topScrollMarker
 
-                        VStack(spacing: horizontalSizeClass == .compact ? 4 : 6) {
-                            if let currentTrack = liveMetadataStore.liveMetadata?.tracks[selectedStream.rawValue]?.first {
-                                Text(currentTrack.decodedBasicHTMLEntities)
-                                    .font(.title2)
-                                    .fontWeight(.bold)
-                                    .multilineTextAlignment(.center)
-                            }
-
-                            if let currentShow = liveMetadataStore.liveMetadata?.currentShowTitle[selectedStream.rawValue], !currentShow.isEmpty {
-                                Text(currentShow)
-                                    .font(.headline)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            if let currentSubtitle = liveMetadataStore.liveMetadata?.currentShowSubtitle[selectedStream.rawValue], !currentSubtitle.isEmpty {
-                                Text(currentSubtitle)
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
-                            }
-
-                            if let currentTime = liveMetadataStore.liveMetadata?.currentShowTime[selectedStream.rawValue], !currentTime.isEmpty {
-                                Text(currentTime)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary.opacity(0.8))
-                            }
-                        }
-                        // Keep compact phones stable without reserving so much space that history is pushed offscreen.
-                        .frame(minHeight: horizontalSizeClass == .compact ? 84 : 144, alignment: .top)
-                    }
-                    .padding(.top, horizontalSizeClass == .compact ? 4 : 16)
+                VStack(spacing: isCompact ? 8 : 16) {
+                    LiveArtwork(url: now.artworkURL, side: artworkSide, shadow: true)
+                    LiveHeader(now: now, compact: isCompact)
+                        // Feste Mindesthöhe: Polls verschieben Stream-Wahl und Historie nicht.
+                        .frame(minHeight: isCompact ? 84 : 144, alignment: .top)
                 }
+                .padding(.top, isCompact ? 4 : 16)
 
-                // Stream picker directly above the play button for easy one-handed access.
-                Picker("Stream", selection: $selectedStream) {
+                Picker("Stream", selection: streamSelection) {
                     ForEach(StreamType.allCases) { stream in
                         Text(stream.displayName).tag(stream)
                     }
@@ -73,120 +73,115 @@ struct LiveView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
 
-                Button(action: {
-                    if playerManager.isLive && playerManager.isPlaying && playerManager.currentStreamType == selectedStream {
-                        playerManager.pause()
-                    } else {
-                        Task {
-                            await playerManager.playLive(streamType: selectedStream)
-                        }
-                    }
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: playerManager.isLive && playerManager.isPlaying && playerManager.currentStreamType == selectedStream ? "stop.fill" : "play.fill")
-                            .contentTransition(.identity)
-                        Text(playerManager.isLive && playerManager.isPlaying && playerManager.currentStreamType == selectedStream ? "Stream stoppen" : "Stream starten")
-                    }
+                if presentation == .page {
+                    playButton
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentColor)
-                .controlSize(.large)
 
-                if showsMetadataUI {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Zuletzt gespielt")
-                            .font(.headline)
-                            .padding(.horizontal)
-
-                        let history = liveMetadataStore.liveMetadata?.tracks[selectedStream.rawValue] ?? []
-                        if history.count > 1 {
-                            let tail = Array(history.dropFirst())
-                            VStack(spacing: 0) {
-                                // `id: \.self` statt Index: bei API-Polls wechselt die Reihenfolge weniger „Zellen-Identität“ als bei `id: \.offset`.
-                                ForEach(tail, id: \.self) { track in
-                                    HStack {
-                                        Text(track.decodedBasicHTMLEntities)
-                                            .font(.body)
-                                        Spacer()
-                                    }
-                                    .padding(.vertical, horizontalSizeClass == .compact ? 6 : 8)
-                                    .padding(.horizontal)
-
-                                    if track != tail.last {
-                                        Divider().padding(.leading)
-                                    }
-                                }
-                            }
-                            .background(Color.secondary.opacity(0.05))
-                            .cornerRadius(10)
-                            .padding(.horizontal)
-                        } else {
-                            Text("Keine Historie verfügbar")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .padding(.horizontal)
-                        }
-                    }
-                }
+                history(now.history)
             }
             .padding(.bottom)
+            .frame(maxWidth: .infinity)
         }
-        .onAppear {
-            guard enablePolling else { return }
-            liveMetadataStore.beginObserving()
+        .coordinateSpace(name: Self.scrollSpace)
+        .onPreferenceChange(LiveScrollTopOffsetPreferenceKey.self) { minY in
+            scrollAtTop?.wrappedValue = minY >= -6
         }
-        .onDisappear {
-            guard enablePolling else { return }
-            liveMetadataStore.endObserving(keepPolling: playerManager.isLive)
+        .observesLiveMetadata()
+
+        if presentation == .page {
+            content
+                .onAppear { LivePageVisibility.shared.appeared() }
+                .onDisappear { LivePageVisibility.shared.disappeared() }
+                .alert("Wiedergabe", isPresented: .init(
+                    get: { playerManager.userFacingPlaybackError != nil },
+                    set: { if !$0 { playerManager.clearPlaybackError() } }
+                )) {
+                    Button("OK", role: .cancel) {
+                        playerManager.clearPlaybackError()
+                    }
+                } message: {
+                    Text(playerManager.userFacingPlaybackError ?? "")
+                }
+                .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
+        } else {
+            content
         }
-        .alert("Wiedergabe", isPresented: .init(
-            get: { playerManager.userFacingPlaybackError != nil },
-            set: { if !$0 { playerManager.clearPlaybackError() } }
-        )) {
-            Button("OK", role: .cancel) {
-                playerManager.clearPlaybackError()
-            }
-        } message: {
-            Text(playerManager.userFacingPlaybackError ?? "")
-        }
-        .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
-    }
-    
-    private var fallbackCoverIcon: some View {
-        let iconSize: CGFloat = horizontalSizeClass == .compact ? 56 : 80
-        return Image(systemName: "music.note.list")
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(width: iconSize, height: iconSize)
-            .foregroundColor(.secondary)
-            .frame(width: artworkSide, height: artworkSide)
     }
 
-    @ViewBuilder
-    private var currentArtwork: some View {
-        if let imageURL = liveMetadataStore.liveMetadata?.artistImageURL[selectedStream.rawValue],
-           !imageURL.isEmpty,
-           !imageURL.lowercased().contains("blank.png"),
-           let url = URL(string: imageURL) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: artworkSide, height: artworkSide)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(radius: 5)
-                case .empty, .failure:
-                    fallbackCoverIcon
-                @unknown default:
-                    fallbackCoverIcon
-                }
+    private var playButton: some View {
+        let playing = playerManager.isPlayingLive(stream)
+        return Button {
+            playerManager.toggleLive(stream)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: playing ? "stop.fill" : "play.fill")
+                    .contentTransition(.identity)
+                Text(playing ? "Stream stoppen" : "Stream starten")
             }
-            .frame(width: artworkSide, height: artworkSide)
-        } else {
-            fallbackCoverIcon
         }
+        .buttonStyle(.borderedProminent)
+        .tint(.accentColor)
+        .controlSize(.large)
+    }
+
+    private func history(_ tracks: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Zuletzt gespielt")
+                .font(.headline)
+                .padding(.horizontal)
+
+            if tracks.isEmpty {
+                Text("Keine Historie verfügbar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            } else {
+                VStack(spacing: 0) {
+                    // `id: \.self` statt Index: bei API-Polls wechselt die Reihenfolge weniger „Zellen-Identität“.
+                    ForEach(tracks, id: \.self) { track in
+                        Text(track)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, isCompact ? 6 : 8)
+                            .padding(.horizontal)
+
+                        if track != tracks.last {
+                            Divider().padding(.leading)
+                        }
+                    }
+                }
+                .background(Color.secondary.opacity(0.05))
+                .cornerRadius(10)
+                .padding(.horizontal)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static let scrollSpace = "LiveViewScrollSpace"
+
+    @ViewBuilder
+    private var topScrollMarker: some View {
+        if scrollAtTop != nil {
+            Color.clear
+                .frame(height: 0)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: LiveScrollTopOffsetPreferenceKey.self,
+                            value: proxy.frame(in: .named(Self.scrollSpace)).minY
+                        )
+                    }
+                )
+        }
+    }
+}
+
+private struct LiveScrollTopOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

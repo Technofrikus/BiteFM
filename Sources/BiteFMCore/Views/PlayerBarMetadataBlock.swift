@@ -57,9 +57,9 @@ struct PlayerBarMetadataBlock: View {
                         .minimumScaleFactor(0.85)
                 }
             } else if playerManager.isLive, let streamType = playerManager.currentStreamType {
-                let metadata = liveMetadataStore.liveMetadata
-                let currentTrack = metadata?.tracks[streamType.rawValue]?.first?.decodedBasicHTMLEntities ?? streamType.displayName
-                let currentShow = metadata?.currentShowTitle[streamType.rawValue] ?? "BiteFM Live Stream"
+                let now = LiveNow(liveMetadataStore.liveMetadata, stream: streamType)
+                let currentTrack = now.track ?? streamType.displayName
+                let currentShow = now.show ?? "BiteFM Live Stream"
 
                 Text(currentTrack)
                     .font(.headline)

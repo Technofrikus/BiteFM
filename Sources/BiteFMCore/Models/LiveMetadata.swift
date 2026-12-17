@@ -43,31 +43,44 @@ public struct LiveMetadataResponse: Codable, Equatable {
     }
 }
 
-struct LiveMetadata {
-    let type: StreamType
-    let currentTrack: String?
-    let recentTracks: [String]
-    let artistImageURL: URL?
-    let showTitle: String
-    let showSubtitle: String
-    let showTime: String
-    
-    init(from response: LiveMetadataResponse, for type: StreamType) {
-        self.type = type
-        let key = type.rawValue
-        
-        let trackList = response.tracks[key] ?? []
-        self.currentTrack = trackList.first
-        self.recentTracks = Array(trackList.dropFirst())
-        
-        if let imageString = response.artistImageURL[key], !imageString.isEmpty {
-            self.artistImageURL = URL(string: imageString)
+/// Aufbereitete Live-Daten eines Streams: die eine Quelle für alle Live-Views
+/// (`LiveView`, `LiveNowCard`, Playerleiste). Texte sind HTML-dekodiert, leere Felder `nil`,
+/// Platzhalter-Cover (`blank.png`) gefiltert.
+struct LiveNow: Equatable {
+    let stream: StreamType
+    let track: String?
+    let show: String?
+    let subtitle: String?
+    let time: String?
+    let artworkURL: URL?
+    /// Zuvor gespielte Titel (ohne den aktuellen), neueste zuerst.
+    let history: [String]
+
+    init(_ response: LiveMetadataResponse?, stream: StreamType) {
+        self.stream = stream
+        let key = stream.rawValue
+        let tracks = (response?.tracks[key] ?? []).compactMap(Self.clean)
+        self.track = tracks.first
+        self.history = Array(tracks.dropFirst())
+        self.show = Self.clean(response?.currentShowTitle[key])
+        self.subtitle = Self.clean(response?.currentShowSubtitle[key])
+        self.time = Self.clean(response?.currentShowTime[key])
+        if let raw = response?.artistImageURL[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty,
+           !raw.lowercased().contains("blank.png") {
+            self.artworkURL = URL(string: raw)
         } else {
-            self.artistImageURL = nil
+            self.artworkURL = nil
         }
-        
-        self.showTitle = response.currentShowTitle[key] ?? ""
-        self.showSubtitle = response.currentShowSubtitle[key] ?? ""
-        self.showTime = response.currentShowTime[key] ?? ""
     }
+
+    private static func clean(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let decoded = value.decodedBasicHTMLEntities.trimmingCharacters(in: .whitespacesAndNewlines)
+        return decoded.isEmpty ? nil : decoded
+    }
+}
+
+extension LiveMetadataResponse {
+    func now(for stream: StreamType) -> LiveNow { LiveNow(self, stream: stream) }
 }

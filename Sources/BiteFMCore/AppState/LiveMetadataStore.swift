@@ -2,8 +2,8 @@ import Foundation
 import SwiftUI
 
 /// Deep module that owns the live-metadata polling lifecycle and publishes the
-/// narrow `LiveMetadataResponse` value that `LiveView`, `PlayerBarMetadataBlock`,
-/// and `NowPlayingChrome` need.
+/// narrow `LiveMetadataResponse` value that `LiveView`, `LiveNowCard` and
+/// `PlayerBarMetadataBlock` need (aufbereitet über `LiveNow`).
 ///
 /// Previously live metadata lived on the shared `APIClient` as a plain `@Published`
 /// property, so its 60s poll tick triggered re-renders in **every** view observing

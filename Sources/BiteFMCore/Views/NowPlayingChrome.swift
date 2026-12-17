@@ -18,6 +18,12 @@ struct MiniPlayerBarView: View {
     var onExpand: () -> Void
     var chrome: MiniPlayerBarChrome = .safeAreaInsetRow
 
+    /// Leiste zeigen, wenn etwas geladen ist — außer bei Live auf der Live-Seite.
+    static func isShown(player: AudioPlayerManager, livePageVisible: Bool) -> Bool {
+        if player.isLive { return !livePageVisible }
+        return player.currentItem != nil
+    }
+
     var body: some View {
         let cornerRadius: CGFloat = chrome == .tabAccessory ? 18 : 16
         switch chrome {
@@ -27,10 +33,14 @@ struct MiniPlayerBarView: View {
                 .padding(.trailing, 6)
                 .padding(.vertical, 10)
                 .background {
-                    NowPlayingMatchedSurfaceBackground(
-                        cornerRadius: cornerRadius,
-                        materialFallback: nil
-                    )
+                    // Das System-Glas allein hebt sich auf hellem Hintergrund kaum ab:
+                    // leichte Akzent-Tönung + Haarlinie machen die Leiste als Fläche erkennbar.
+                    Capsule(style: .continuous)
+                        .fill(Color.accentColor.opacity(0.10))
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1)
+                        }
                 }
         case .safeAreaInsetRow:
             VStack(spacing: 0) {
@@ -284,7 +294,7 @@ struct ExpandedNowPlayingView: View {
     }
 
     private var expandedLiveBody: some View {
-        ExpandedLiveNowPlayingContent(scrollAtTop: $isPrimaryScrollAtTop)
+        LiveView(presentation: .nowPlaying, scrollAtTop: $isPrimaryScrollAtTop)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 expandedControlsChrome(live: true)
             }
@@ -416,135 +426,5 @@ private struct NowPlayingMatchedSurfaceBackground: View {
             Color.clear
                 .clipShape(shape)
         }
-    }
-}
-
-// MARK: - Live metadata (no ArchiveItem)
-
-private struct ExpandedLiveNowPlayingContent: View {
-    @EnvironmentObject private var liveMetadataStore: LiveMetadataStore
-    @EnvironmentObject private var playerManager: AudioPlayerManager
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    var scrollAtTop: Binding<Bool>? = nil
-
-    private var artworkSide: CGFloat { horizontalSizeClass == .compact ? 200 : 260 }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                topScrollMarker
-                ZStack {
-                    fallbackCoverIcon
-
-                    if let streamType = playerManager.currentStreamType,
-                       let imageURL = liveMetadataStore.liveMetadata?.artistImageURL[streamType.rawValue],
-                       !imageURL.isEmpty,
-                       !imageURL.lowercased().contains("blank.png"),
-                       let url = URL(string: imageURL) {
-                        AsyncImage(url: url) { phase in
-                            if let image = phase.image {
-                                image
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: artworkSide, height: artworkSide)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .shadow(radius: 5)
-                            }
-                        }
-                        .frame(width: artworkSide, height: artworkSide)
-                    }
-                }
-
-                VStack(spacing: 8) {
-                    if let streamType = playerManager.currentStreamType,
-                       let currentTrack = liveMetadataStore.liveMetadata?.tracks[streamType.rawValue]?.first {
-                        Text(currentTrack.decodedBasicHTMLEntities)
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    if let streamType = playerManager.currentStreamType,
-                       let currentShow = liveMetadataStore.liveMetadata?.currentShowTitle[streamType.rawValue],
-                       !currentShow.isEmpty {
-                        Text(currentShow)
-                            .font(.headline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    if let streamType = playerManager.currentStreamType,
-                       let currentSubtitle = liveMetadataStore.liveMetadata?.currentShowSubtitle[streamType.rawValue],
-                       !currentSubtitle.isEmpty {
-                        Text(currentSubtitle)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    if let streamType = playerManager.currentStreamType,
-                       let currentTime = liveMetadataStore.liveMetadata?.currentShowTime[streamType.rawValue],
-                       !currentTime.isEmpty {
-                        Text(currentTime)
-                            .font(.caption)
-                            .foregroundColor(.secondary.opacity(0.8))
-                    }
-                }
-                .padding(.horizontal)
-
-                if let streamType = playerManager.currentStreamType {
-                    Text("Stream: \(streamType.displayName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity)
-        }
-        .coordinateSpace(name: "ExpandedLiveScrollSpace")
-        .onPreferenceChange(ScrollTopOffsetPreferenceKey.self) { minY in
-            scrollAtTop?.wrappedValue = minY >= -6
-        }
-        .onAppear {
-            liveMetadataStore.beginObserving()
-        }
-        .onDisappear {
-            // Live-Stream läuft weiter (Mini-Player / andere UI): Metadaten-Polling nicht beenden.
-            liveMetadataStore.endObserving(keepPolling: playerManager.isLive)
-        }
-    }
-
-    private var topScrollMarker: some View {
-        Color.clear
-            .frame(height: 0)
-            .background(
-                GeometryReader { proxy in
-                    Color.clear
-                        .preference(
-                            key: ScrollTopOffsetPreferenceKey.self,
-                            value: proxy.frame(in: .named("ExpandedLiveScrollSpace")).minY
-                        )
-                }
-            )
-    }
-
-    private var fallbackCoverIcon: some View {
-        Image(systemName: "music.note.list")
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(width: 64, height: 64)
-            .foregroundColor(.secondary)
-            .padding(68)
-            .background(Color.secondary.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .frame(width: artworkSide, height: artworkSide)
-    }
-}
-
-private struct ScrollTopOffsetPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
     }
 }

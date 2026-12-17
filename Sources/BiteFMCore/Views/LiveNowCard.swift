@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Gemeinsamer Speicherort für den zuletzt gewählten Live-Stream (Live-Karte + `LiveView`).
-enum LiveStreamPreference {
-    static let storageKey = "liveSelectedStream"
-}
-
 /// Flache „Jetzt live“-Zeile oben im iPhone-Tab „Aktuell“.
 ///
 /// Bewusst niedrig gehalten (eine Listenzeile, ~56 pt), damit die neuen Sendungen darunter
@@ -18,40 +13,27 @@ struct LiveNowCard: View {
 
     private let artworkSide: CGFloat = 44
 
-    private var isPlayingThisStream: Bool {
-        playerManager.isLive && playerManager.isPlaying && playerManager.currentStreamType == stream
-    }
-
-    private var metadata: LiveMetadataResponse? { liveMetadataStore.liveMetadata }
-
-    private var showTitle: String? {
-        guard let title = metadata?.currentShowTitle[stream.rawValue], !title.isEmpty else { return nil }
-        return title.decodedBasicHTMLEntities
-    }
-
-    private var currentTrack: String? {
-        guard let track = metadata?.tracks[stream.rawValue]?.first, !track.isEmpty else { return nil }
-        return track.decodedBasicHTMLEntities
-    }
+    private var isPlayingThisStream: Bool { playerManager.isPlayingLive(stream) }
 
     var body: some View {
-        HStack(spacing: 12) {
-            artwork
+        let now = LiveNow(liveMetadataStore.liveMetadata, stream: stream)
+        return HStack(spacing: 12) {
+            LiveArtwork(url: now.artworkURL, side: artworkSide, cornerRadius: 9)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     liveBadge
-                    Text(showTitle ?? "ByteFM \(stream.displayName)")
+                    Text(now.show ?? "ByteFM \(stream.displayName)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Text(currentTrack ?? "Jetzt im Radio")
+                Text(now.track ?? "Jetzt im Radio")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(isPlayingThisStream ? Color.accentColor : Color.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.25), value: currentTrack)
+                    .animation(.easeInOut(duration: 0.25), value: now.track)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -72,8 +54,7 @@ struct LiveNowCard: View {
             }
             .opacity(0)
         }
-        .onAppear { liveMetadataStore.beginObserving() }
-        .onDisappear { liveMetadataStore.endObserving(keepPolling: playerManager.isLive) }
+        .observesLiveMetadata()
     }
 
     private var liveBadge: some View {
@@ -94,11 +75,7 @@ struct LiveNowCard: View {
 
     private var playButton: some View {
         Button {
-            if isPlayingThisStream {
-                playerManager.pause()
-            } else {
-                Task { await playerManager.playLive(streamType: stream) }
-            }
+            playerManager.toggleLive(stream)
         } label: {
             Image(systemName: isPlayingThisStream ? "stop.fill" : "play.fill")
                 .font(.system(size: 14, weight: .bold))
@@ -110,42 +87,5 @@ struct LiveNowCard: View {
         // `.borderless`: in einer `List`-Zeile sonst Tap auf die ganze Zeile statt auf den Knopf.
         .buttonStyle(.borderless)
         .accessibilityLabel(isPlayingThisStream ? "Stream stoppen" : "Stream starten")
-    }
-
-    @ViewBuilder
-    private var artwork: some View {
-        if let raw = metadata?.artistImageURL[stream.rawValue],
-           !raw.isEmpty,
-           !raw.lowercased().contains("blank.png"),
-           let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    artworkPlaceholder
-                }
-            }
-            .frame(width: artworkSide, height: artworkSide)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        } else {
-            artworkPlaceholder
-                .frame(width: artworkSide, height: artworkSide)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-    }
-
-    private var artworkPlaceholder: some View {
-        LinearGradient(
-            colors: [Color.accentColor, Color.accentColor.opacity(0.65)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .overlay {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-        }
     }
 }

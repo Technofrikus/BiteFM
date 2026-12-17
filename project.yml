@@ -16,7 +16,7 @@ settings:
       ENABLE_DEBUG_DYLIB: NO
   base:
     MARKETING_VERSION: "0.5.0"
-    CURRENT_PROJECT_VERSION: "98"
+    CURRENT_PROJECT_VERSION: "99"
 
 schemes:
   BiteFMMac (App):
