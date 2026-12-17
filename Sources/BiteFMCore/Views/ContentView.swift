@@ -601,6 +601,9 @@ private struct LoggedInRootView: View {
                         Label("Playlist", systemImage: "list.bullet.circle")
                     }
                     .badge(playbackQueue.items.count)
+                    // `.badge` verdeckt auf macOS den Auswahlwert des Links: ohne expliziten Tag setzt ein Klick
+                    // die Auswahl auf `nil`, und die Detailspalte fällt auf die Live-Ansicht zurück.
+                    .tag(SidebarItem.upNext)
                     NavigationLink(value: SidebarItem.archive) {
                         Label("Archiv", systemImage: "archivebox")
                     }
