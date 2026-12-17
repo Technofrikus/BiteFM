@@ -12,7 +12,9 @@ struct UpNextView: View {
     @ObservedObject private var downloadPreferences = DownloadPreferences.shared
     @State private var editMode: EditMode = .inactive
     #endif
+    @EnvironmentObject private var nowPlayingDetail: NowPlayingDetailStore
     @State private var clearConfirmationPresented = false
+    @State private var continuousInfoPresented = false
 
     var body: some View {
         List {
@@ -33,6 +35,7 @@ struct UpNextView: View {
         .listStyle(.inset)
         #endif
         .environment(\.offersContinuousPlayback, true)
+        .broadcastInspector(isPresented: nowPlayingDetail.isPresentedBinding, selectedItem: nowPlayingDetail.itemBinding)
         .navigationTitle("Playlist")
         .toolbar { toolbarContent }
         .confirmationDialog("Warteschlange leeren?", isPresented: $clearConfirmationPresented, titleVisibility: .visible) {
@@ -122,38 +125,76 @@ struct UpNextView: View {
         }
     }
 
-    // MARK: - Endlos-Wiedergabe
+    // MARK: - Automatisch weiterspielen
+
+    /// Aus / Alle / Nur Favoriten in einem Menü — ersetzt Schalter plus Segment-Picker.
+    private enum ContinuousMode: Hashable {
+        case off, all, favorites
+    }
+
+    private var continuousMode: Binding<ContinuousMode> {
+        Binding(
+            get: {
+                guard continuous.isEnabled else { return .off }
+                return continuous.favoritesOnly ? .favorites : .all
+            },
+            set: { mode in
+                switch mode {
+                case .off:
+                    continuous.setEnabled(false)
+                case .all:
+                    continuous.setFavoritesOnly(false)
+                    continuous.setEnabled(true)
+                case .favorites:
+                    continuous.setFavoritesOnly(true)
+                    continuous.setEnabled(true)
+                }
+            }
+        )
+    }
 
     private var continuousSettingsSection: some View {
         Section {
-            Toggle(isOn: Binding(
-                get: { continuous.isEnabled },
-                set: { continuous.setEnabled($0) }
-            )) {
-                Label("Endlos-Wiedergabe", systemImage: "infinity")
+            HStack(spacing: 8) {
+                Label("Weiterspielen", systemImage: "infinity")
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                Picker("Weiterspielen", selection: continuousMode) {
+                    Text("Aus").tag(ContinuousMode.off)
+                    Text("Alle").tag(ContinuousMode.all)
+                    Text("Favoriten").tag(ContinuousMode.favorites)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                // Wie bei den Sendungszeilen: Info-Knopf ganz rechts.
+                Button {
+                    continuousInfoPresented = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Was ist Weiterspielen?")
+                .popover(isPresented: $continuousInfoPresented) {
+                    continuousInfo
+                }
             }
 
             if continuous.isEnabled {
-                Picker("Sendungen", selection: Binding(
-                    get: { continuous.favoritesOnly },
-                    set: { continuous.setFavoritesOnly($0) }
-                )) {
-                    Text("Alle").tag(false)
-                    Text("Nur Favoriten").tag(true)
-                }
-                .pickerStyle(.segmented)
-                #if os(macOS)
-                .labelsHidden()
-                #endif
-
+                // Nur sichtbar, wenn gerade nichts aus dem Archiv läuft (sonst startet es nach der laufenden Sendung).
                 if playerManager.currentItem == nil || playerManager.isLive, let first = continuous.upcoming.first {
                     Button {
                         playerManager.playContinuous(startingAt: first)
                     } label: {
-                        Label("Wiedergabe starten", systemImage: "play.fill")
+                        Label("Jetzt starten", systemImage: "play.fill")
                     }
                 }
 
+                // Die Reihenfolge geht vom Startpunkt rückwärts in der Zeit. Sind seitdem neue Sendungen
+                // erschienen, lägen sie „hinter“ dem Startpunkt und kämen nie dran — daher der Sprung zurück.
                 if continuous.countNewer > 0 {
                     Button {
                         continuous.restartFromNewest()
@@ -162,24 +203,30 @@ struct UpNextView: View {
                     }
                 }
             }
-        } header: {
-            Text("Danach automatisch")
-        } footer: {
-            Text(continuousFooter)
         }
     }
 
     private var newerLabel: String {
         let n = continuous.countNewer
-        return n == 1 ? "1 neuere Sendung – von vorne beginnen" : "\(n) neuere Sendungen – von vorne beginnen"
+        return n == 1 ? "1 neue Sendung – mit der neuesten beginnen" : "\(n) neue Sendungen – mit der neuesten beginnen"
     }
 
-    private var continuousFooter: String {
-        var text = "Spielt nach der Warteschlange die Sendungen aus „Neu im Archiv“: Tage von neu nach alt, innerhalb eines Tages in Sendereihenfolge."
-        if continuous.skipPlayed {
-            text += " Gehörte werden übersprungen."
+    private var continuousInfo: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Weiterspielen").font(.headline)
+            Text("Warteschlange leer? Kein Problem – dann läuft einfach die nächste Sendung aus „Neu im Archiv“. Erst die von heute, dann gestern, und so weiter.")
+            Text(continuous.skipPlayed
+                ? "Was du schon gehört hast, wird übersprungen."
+                : "Auch schon Gehörtes wird mitgespielt.")
+            Text("Unten siehst du, was als Nächstes kommt. Die Sendungen werden gestreamt, nicht heruntergeladen.")
         }
-        return text
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding()
+        .frame(idealWidth: 320, maxWidth: 360)
+        #if os(iOS)
+        .presentationCompactAdaptation(.popover)
+        #endif
     }
 
     /// Vorschau, nach Sendetag gruppiert — so ist der Sprung zum Vortag sichtbar.
@@ -205,6 +252,11 @@ struct UpNextView: View {
                     }
                 } header: {
                     Text(ArchiveSectioner.newArchiveDaySectionHeader(for: StoredArchiveItem.parseDate(group.datum)))
+                } footer: {
+                    if group.datum == groups.last?.datum,
+                       continuous.upcoming.count >= ContinuousPlaybackStore.previewLimit {
+                        Text("Vorschau der nächsten \(ContinuousPlaybackStore.previewLimit) – danach geht es mit älteren Sendungen weiter.")
+                    }
                 }
             }
         }

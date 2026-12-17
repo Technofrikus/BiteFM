@@ -69,16 +69,16 @@ struct LiveNowCard: View {
     private var liveBadge: some View {
         HStack(spacing: 3) {
             Circle()
-                .fill(.red)
+                .fill(.primary)
                 .frame(width: 5, height: 5)
             Text("LIVE")
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .tracking(0.6)
         }
-        .foregroundStyle(.red)
+        .foregroundStyle(.primary)
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
-        .background(Capsule().fill(Color.red.opacity(0.12)))
+        .background(Capsule().fill(Color.primary.opacity(0.12)))
         .fixedSize()
     }
 

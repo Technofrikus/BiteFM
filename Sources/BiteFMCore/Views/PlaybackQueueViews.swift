@@ -104,7 +104,7 @@ struct ContinuousPlaybackMenuItem: View {
         Button {
             AudioPlayerManager.shared.playContinuous(startingAt: item)
         } label: {
-            Label("Ab hier endlos abspielen", systemImage: "infinity")
+            Label("Ab hier weiterspielen", systemImage: "infinity")
         }
     }
 }
@@ -140,7 +140,7 @@ struct PlaybackQueueBarButton: View {
                     }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(queue.isEmpty ? "Playlist, Endlos-Wiedergabe" : "Playlist, \(queue.items.count) Ausgaben")
+            .accessibilityLabel(queue.isEmpty ? "Playlist, Weiterspielen" : "Playlist, \(queue.items.count) Ausgaben")
             .help("Playlist")
         }
     }
