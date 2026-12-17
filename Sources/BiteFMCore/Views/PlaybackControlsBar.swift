@@ -262,17 +262,30 @@ struct PlaybackControlsStack: View {
         VStack(spacing: spacing) {
             #if os(iOS)
             if showsAirPlayRoutePicker {
-                // Transport und Route-Picker nebeneinander (nicht überlagert): bei bis zu vier
-                // Buttons (inkl. „Nächste Ausgabe“) wäre sonst die Mitte zu breit für den Picker.
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    PlaybackTransportButtons(
-                        useKeyboardShortcut: keyboardShortcut,
-                        iconScale: transportIconScale
-                    )
-                    Spacer(minLength: 0)
-                    AirPlayRoutePickerRepresentable()
-                        .frame(width: 36 * transportIconScale, height: 36 * transportIconScale)
+                // Transport mittig auf der ganzen Breite: links ein unsichtbarer Platzhalter so breit
+                // wie der Route-Picker rechts. Reicht der Platz dafür nicht (bis zu vier Buttons inkl.
+                // „Nächste Ausgabe“), rückt der Transport etwas nach links statt den Picker zu überlagern.
+                let pickerSide = 36 * transportIconScale
+                let transport = PlaybackTransportButtons(
+                    useKeyboardShortcut: keyboardShortcut,
+                    iconScale: transportIconScale
+                )
+                let picker = AirPlayRoutePickerRepresentable()
+                    .frame(width: pickerSide, height: pickerSide)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: pickerSide, height: pickerSide)
+                        Spacer(minLength: 0)
+                        transport
+                        Spacer(minLength: 0)
+                        picker
+                    }
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        transport
+                        Spacer(minLength: 0)
+                        picker
+                    }
                 }
             } else {
                 PlaybackTransportButtons(
@@ -293,7 +306,7 @@ struct PlaybackControlsStack: View {
 
 #if os(iOS)
 /// Zeigt den Route-Picker von iOS (AirPlay, Lautsprecher, BT) — gleiche System-UI wie in anderen Musik-Apps.
-private struct AirPlayRoutePickerRepresentable: UIViewRepresentable {
+struct AirPlayRoutePickerRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.prioritizesVideoDevices = false
@@ -304,7 +317,8 @@ private struct AirPlayRoutePickerRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-private struct NowPlayingTransportButton: View {
+/// Runder Transport-Knopf (Material-Kreis) — Player-Sheet und Live-Seite.
+struct NowPlayingTransportButton: View {
     let systemName: String
     let iconSide: CGFloat
     let hitSide: CGFloat

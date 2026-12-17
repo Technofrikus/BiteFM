@@ -122,7 +122,8 @@ struct ExpandedNowPlayingView: View {
     }
 
     /// Größere Steuerung im Sheet „Wiedergabe“ (+35 % gegenüber Player-Leiste).
-    private static let expandedTransportIconScale: CGFloat = 1.35
+    /// Auch von der Live-Seite genutzt, damit ihr Start/Stopp-Knopf gleich groß ist.
+    static let expandedTransportIconScale: CGFloat = 1.35
 
     var body: some View {
         GeometryReader { proxy in

@@ -107,9 +107,11 @@ struct LiveView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
 
+                #if !os(iOS)
                 if presentation == .page {
                     playButton
                 }
+                #endif
 
                 history(now.history)
             }
@@ -124,6 +126,10 @@ struct LiveView: View {
 
         if presentation == .page {
             content
+                #if os(iOS)
+                // Wie im Player: runder Start/Stopp-Knopf unten mittig.
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottomPlayButton }
+                #endif
                 .onAppear { LivePageVisibility.shared.appeared() }
                 .onDisappear { LivePageVisibility.shared.disappeared() }
                 .alert("Wiedergabe", isPresented: .init(
@@ -141,6 +147,36 @@ struct LiveView: View {
             content
         }
     }
+
+    #if os(iOS)
+    private var bottomPlayButton: some View {
+        let playing = playerManager.isPlayingLive(stream)
+        let scale = ExpandedNowPlayingView.expandedTransportIconScale
+        let pickerSide = 36 * scale
+        // Gleiche Anordnung wie im Player: Knopf mittig, AirPlay rechts, links ein gleich breiter Platzhalter.
+        return HStack(spacing: 0) {
+            Color.clear.frame(width: pickerSide, height: pickerSide)
+            Spacer(minLength: 0)
+            NowPlayingTransportButton(
+                systemName: playing ? "stop.fill" : "play.fill",
+                iconSide: 28 * scale,
+                hitSide: 56 * scale,
+                isPrimary: true
+            ) {
+                playerManager.toggleLive(stream)
+            }
+            .accessibilityLabel(playing ? "Stream stoppen" : "Stream starten")
+            Spacer(minLength: 0)
+            AirPlayRoutePickerRepresentable()
+                .frame(width: pickerSide, height: pickerSide)
+                .accessibilityLabel("AirPlay")
+        }
+        .padding(.horizontal)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+    }
+    #endif
 
     private var playButton: some View {
         let playing = playerManager.isPlayingLive(stream)
@@ -162,7 +198,8 @@ struct LiveView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Zuletzt gespielt")
                 .font(.headline)
-                .padding(.horizontal)
+                // Bündig mit den Titeln in der Liste darunter (Karten-Rand + Zeilen-Einzug).
+                .padding(.horizontal, 32)
 
             if tracks.isEmpty {
                 Text("Keine Historie verfügbar")
