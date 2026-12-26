@@ -192,29 +192,14 @@ struct UpNextView: View {
                         Label("Jetzt starten", systemImage: "play.fill")
                     }
                 }
-
-                // Die Reihenfolge geht vom Startpunkt rückwärts in der Zeit. Sind seitdem neue Sendungen
-                // erschienen, lägen sie „hinter“ dem Startpunkt und kämen nie dran — daher der Sprung zurück.
-                if continuous.countNewer > 0 {
-                    Button {
-                        continuous.restartFromNewest()
-                    } label: {
-                        Label(newerLabel, systemImage: "arrow.counterclockwise")
-                    }
-                }
             }
         }
-    }
-
-    private var newerLabel: String {
-        let n = continuous.countNewer
-        return n == 1 ? "1 neue Sendung – mit der neuesten beginnen" : "\(n) neue Sendungen – mit der neuesten beginnen"
     }
 
     private var continuousInfo: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Weiterspielen").font(.headline)
-            Text("Warteschlange leer? Kein Problem – dann läuft einfach die nächste Sendung aus „Neu im Archiv“. Erst die von heute, dann gestern, und so weiter.")
+            Text("Warteschlange leer? Kein Problem – dann läuft einfach die nächste Sendung aus „Neu im Archiv“. Erst die von heute, dann gestern, und so weiter. Neu erschienene Sendungen rücken automatisch nach oben.")
             Text(continuous.skipPlayed
                 ? "Was du schon gehört hast, wird übersprungen."
                 : "Auch schon Gehörtes wird mitgespielt.")

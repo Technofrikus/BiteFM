@@ -87,7 +87,8 @@ final class ContinuousPlaybackSequenceTests: XCTestCase {
     }
 
     func testEndReached() {
-        let anchor = ContinuousPlaybackAnchor(item: Self.archive[3]) // 12, letzter überhaupt
+        var anchor = ContinuousPlaybackAnchor(item: Self.archive[3]) // 12, letzter überhaupt
+        anchor.knownIDs = Set(Self.archive.map(\.terminID))
         XCTAssertTrue(ContinuousPlaybackSequence.upcoming(archive: Self.archive, after: anchor, filter: filter(), limit: 10).isEmpty)
     }
 
@@ -95,16 +96,10 @@ final class ContinuousPlaybackSequenceTests: XCTestCase {
         XCTAssertEqual(ids(ContinuousPlaybackSequence.upcoming(archive: Self.archive, after: nil, filter: filter(), limit: 2)), [23, 21])
     }
 
-    func testCountNewerCountsUnplayedOfNewerDays() {
+    func testNewerDaysMoveToTopForAnchorWithoutKnownIDs() {
         let anchor = ContinuousPlaybackAnchor(item: Self.archive[4]) // 11
-        let count = ContinuousPlaybackSequence.countNewer(archive: Self.archive, anchor: anchor, filter: filter(listened: [23]))
-        XCTAssertEqual(count, 2) // 21, 22
-        XCTAssertEqual(ContinuousPlaybackSequence.countNewer(archive: Self.archive, anchor: nil, filter: filter()), 0)
-    }
-
-    func testCountNewerIgnoresSkippedEarlierShowsOfSameDay() {
-        let anchor = ContinuousPlaybackAnchor(item: Self.archive[0]) // 22, heute 20:00; 23 und 21 übersprungen
-        XCTAssertEqual(ContinuousPlaybackSequence.countNewer(archive: Self.archive, anchor: anchor, filter: filter()), 0)
+        let next = ContinuousPlaybackSequence.upcoming(archive: Self.archive, after: anchor, filter: filter(listened: [23]), limit: 10)
+        XCTAssertEqual(ids(next), [21, 22, 12])
     }
 }
 
@@ -166,10 +161,21 @@ final class ContinuousPlaybackStoreTests: XCTestCase {
         store.markStarted(ContinuousPlaybackSequenceTests.archive[3]) // 12
         XCTAssertTrue(store.hasReachedEnd)
         XCTAssertNil(store.nextItem)
-        XCTAssertEqual(store.countNewer, 3) // 23, 21, 22 vom neueren Tag
 
         store.restartFromNewest()
         XCTAssertFalse(store.hasReachedEnd)
         XCTAssertEqual(store.nextItem?.terminID, 23)
+    }
+
+    func testNewlyPublishedShowsMoveToTop() {
+        let store = makeStore()
+        store.setEnabled(true)
+        store.markStarted(ContinuousPlaybackSequenceTests.archive[4]) // 11; neuere waren schon bekannt
+        XCTAssertEqual(store.upcoming.map(\.terminID), [12])
+
+        inputs.archive.append(ContinuousPlaybackSequenceTests.item(31, "2026-12-17", "08:00"))
+        store.recompute()
+        XCTAssertEqual(store.upcoming.map(\.terminID), [31, 12])
+        XCTAssertEqual(makeStore().upcoming.map(\.terminID), [31, 12])
     }
 }

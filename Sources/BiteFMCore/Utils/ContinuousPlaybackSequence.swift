@@ -8,11 +8,19 @@ public struct ContinuousPlaybackAnchor: Codable, Equatable {
     public let terminID: Int
     public let datum: String
     public let startTime: String
+    /// Ausgaben, die beim Start schon im Archiv waren. Was nicht dazugehört, ist neu erschienen und
+    /// rückt nach oben. `nil` bei älteren Ständen: dann gilt jeder neuere Tag als neu.
+    public var knownIDs: Set<Int>?
 
     public init(terminID: Int, datum: String, startTime: String) {
         self.terminID = terminID
         self.datum = datum
         self.startTime = startTime
+    }
+
+    func isNew(_ item: ArchiveItem) -> Bool {
+        guard let knownIDs else { return item.datum > datum }
+        return !knownIDs.contains(item.terminID)
     }
 
     public init(item: ArchiveItem) {
@@ -104,7 +112,7 @@ public enum ContinuousPlaybackSequence {
             .sorted { Key($0) < Key($1) }
     }
 
-    /// Die nächsten Ausgaben nach `anchor` (ohne Anker: ab dem Anfang des neuesten Tages).
+    /// Die nächsten Ausgaben: neu erschienene und alles nach `anchor` (ohne Anker: ab dem Anfang des neuesten Tages).
     public static func upcoming(
         archive: [ArchiveItem],
         after anchor: ContinuousPlaybackAnchor?,
@@ -115,23 +123,11 @@ public enum ContinuousPlaybackSequence {
         let anchorKey = anchor.map(Key.init)
         var result: [ArchiveItem] = []
         for item in ordered(archive) {
-            if let anchorKey, !(anchorKey < Key(item)) { continue }
+            if let anchor, let anchorKey, !(anchorKey < Key(item)), !anchor.isNew(item) { continue }
             guard filter.admits(item) else { continue }
             result.append(item)
             if result.count == limit { break }
         }
         return result
-    }
-
-    /// Passende Ausgaben von *neueren Tagen* als der Anker — neu erschienene Sendungen, an denen die
-    /// Endlos-Wiedergabe schon vorbei ist. Frühere Sendungen desselben Tages zählen nicht: Die wurden bewusst
-    /// übersprungen, und neue Sendungen desselben Tages liegen ohnehin nach dem Anker.
-    public static func countNewer(
-        archive: [ArchiveItem],
-        anchor: ContinuousPlaybackAnchor?,
-        filter: Filter
-    ) -> Int {
-        guard let anchor else { return 0 }
-        return ordered(archive).filter { $0.datum > anchor.datum && filter.admits($0) }.count
     }
 }

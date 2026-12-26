@@ -60,8 +60,6 @@ public final class ContinuousPlaybackStore: ObservableObject {
 
     /// Die nächsten Ausgaben (höchstens `previewLimit`), auch wenn die Endlos-Wiedergabe aus ist.
     @Published public private(set) var upcoming: [ArchiveItem] = []
-    /// Ungehörte passende Ausgaben von neueren Tagen als die Merkposition (neu erschienen).
-    @Published public private(set) var countNewer = 0
 
     /// Was als Nächstes automatisch käme — `nil`, wenn aus oder das Ende erreicht ist.
     public var nextItem: ArchiveItem? { isEnabled ? upcoming.first : nil }
@@ -106,7 +104,9 @@ public final class ContinuousPlaybackStore: ObservableObject {
 
     /// Merkt sich `item` als zuletzt aus der Endlos-Wiedergabe gestartete Ausgabe.
     public func markStarted(_ item: ArchiveItem) {
-        settings.anchor = ContinuousPlaybackAnchor(item: item)
+        var anchor = ContinuousPlaybackAnchor(item: item)
+        anchor.knownIDs = Set(inputs().archive.map(\.terminID))
+        settings.anchor = anchor
     }
 
     /// Vergisst die Merkposition: Es geht wieder mit dem neuesten Tag los.
@@ -131,12 +131,7 @@ public final class ContinuousPlaybackStore: ObservableObject {
         let next = ContinuousPlaybackSequence.upcoming(
             archive: input.archive, after: settings.anchor, filter: filter, limit: Self.previewLimit
         )
-        // Gehörte vor dem Anker zu zählen ergibt nur Sinn, wenn Gehörte übersprungen werden.
-        let before = settings.skipPlayed
-            ? ContinuousPlaybackSequence.countNewer(archive: input.archive, anchor: settings.anchor, filter: filter)
-            : 0
         if next != upcoming { upcoming = next }
-        if before != countNewer { countNewer = before }
     }
 
     private func observeChanges() {
