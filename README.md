@@ -4,7 +4,7 @@ Ein nativer Client für den Radiosender [ByteFM](https://www.byte.fm). Von einem
 
 **HINWEIS: IN ENTWICKLUNG! Der Client funktioniert grundsätzlich, aber ist noch in Entwicklung. Bitte erstmal nur zu Testzwecken nutzen.**
 
-## Screenshots v0.3
+## Screenshots
 
 ### macOS
 
@@ -13,7 +13,9 @@ BiteFM macOS Live
 
 ### iOS
 
-  
+Aktuell, Archiv, Downloads und Playlist in BiteFM 0.6.0 auf dem iPhone:
+
+<img src="Screenshots/v0.6/ios-aktuell.png" alt="BiteFM für iOS: Aktuell" width="200"> <img src="Screenshots/v0.6/ios-archiv.png" alt="BiteFM für iOS: Archiv" width="200"> <img src="Screenshots/v0.6/ios-downloads.png" alt="BiteFM für iOS: Downloads" width="200"> <img src="Screenshots/v0.6/ios-playlist.png" alt="BiteFM für iOS: Playlist" width="200">
 
 ## Hauptmerkmale
 
@@ -32,6 +34,8 @@ BiteFM macOS Live
 
 ### Player & Bedienung
 
+- **Weiterspielen mit Favoriten**: Nach der aktuellen Ausgabe spielt BiteFM automatisch weitere Ausgaben deiner Lieblingssendungen ab – wie ein eigener Sender aus deinen Favoriten.
+- **Apple-Watch-App**: Starte die zuletzt abgespielte Sendung schnell von der Apple Watch und steuere die Wiedergabe auf dem iPhone.
 - **Vollständige Medientasten-Unterstützung**: Steuerung von Play/Pause sowie das Springen zwischen Songs (im Archiv) über die Medientasten.
 - **Interaktive Playlisten**: Ein Klick auf einen Song in der Playlist springt direkt zum entsprechenden Zeitstempel in der Archiv-Aufnahme.
 - **Song-zu-Song Navigation**: Unterstützung für "Nächster Titel" und "Vorheriger Titel" innerhalb von Archiv-Sendungen.
